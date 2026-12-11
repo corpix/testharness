@@ -1,0 +1,3 @@
+# A custom command writes output that built-in assertions can inspect.
+hello world
+stdout '^hello, world$'
