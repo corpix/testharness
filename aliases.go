@@ -1,11 +1,13 @@
 package testharness
 
 import (
+	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
 	"golang.org/x/tools/txtar"
 )
 
 // Script commands and the engine use the same types in either package.
+// The extension contract and its registry are shared with ext packages.
 type (
 	Engine       = testscript.Engine
 	Cmd          = testscript.Cmd
@@ -25,4 +27,9 @@ type (
 	CommandError = testscript.CommandError
 	Execution    = testscript.Execution
 	Archive      = txtar.Archive
+
+	Extension    = ext.Extension
+	Configurable = ext.Configurable
+	Option       = ext.Option
+	Registry     = ext.Registry
 )

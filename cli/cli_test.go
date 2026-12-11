@@ -97,7 +97,11 @@ func TestVerboseStreamsBeforeCommandReturns(t *testing.T) {
 	app := cli.New(cli.Options[testharness.Config]{
 		Stdout: stdout,
 		Configure: func(app *testharness.App, _ *testharness.Config) error {
-			return app.Engine().Register("hold", testscript.Command(testharness.CmdUsage{}, func(*testharness.Invocation) (testharness.Task, error) {
+			engine, err := app.Engine()
+			if err != nil {
+				return err
+			}
+			return engine.Register("hold", testscript.Command(testharness.CmdUsage{}, func(*testharness.Invocation) (testharness.Task, error) {
 				<-release
 				return nil, nil
 			}))
@@ -136,12 +140,16 @@ func TestPresentationKeepsCapturedBytes(t *testing.T) {
 	cli := cli.New(cli.Options[testharness.Config]{
 		Stdout: &stdout, Stderr: &stderr,
 		Configure: func(app *testharness.App, _ *testharness.Config) error {
-			if err := app.Engine().Register("raw", testscript.Command(testharness.CmdUsage{}, func(*testharness.Invocation) (testharness.Task, error) {
+			engine, err := app.Engine()
+			if err != nil {
+				return err
+			}
+			if err := engine.Register("raw", testscript.Command(testharness.CmdUsage{}, func(*testharness.Invocation) (testharness.Task, error) {
 				return func(context.Context) (string, string, error) { return data, "kept separately", nil }, nil
 			})); err != nil {
 				return err
 			}
-			return app.Engine().Register("checkcapture", testscript.Command(testharness.CmdUsage{}, func(inv *testharness.Invocation) (testharness.Task, error) {
+			return engine.Register("checkcapture", testscript.Command(testharness.CmdUsage{}, func(inv *testharness.Invocation) (testharness.Task, error) {
 				res := inv.Invoke(testharness.Call{Name: "raw", CaptureOutput: true})
 				if res.Err != nil || res.Stdout != data || res.Stderr != "kept separately" {
 					return nil, errors.Errorf("unexpected capture: %+v", res)
@@ -172,7 +180,11 @@ func TestQuietShowsTeardownFailure(t *testing.T) {
 	app := cli.New(cli.Options[testharness.Config]{
 		Stdout: &stdout, Stderr: &stderr,
 		Configure: func(app *testharness.App, _ *testharness.Config) error {
-			return app.Engine().Register("broken", testscript.Command(testharness.CmdUsage{Async: true}, func(*testharness.Invocation) (testharness.Task, error) {
+			engine, err := app.Engine()
+			if err != nil {
+				return err
+			}
+			return engine.Register("broken", testscript.Command(testharness.CmdUsage{Async: true}, func(*testharness.Invocation) (testharness.Task, error) {
 				return func(ctx context.Context) (string, string, error) {
 					<-ctx.Done()
 					return "", "join detail", testscript.OperationFailed(errors.New("join failed"))
@@ -200,7 +212,11 @@ func TestIncompleteShutdownKeepsWorkdir(t *testing.T) {
 	app := cli.New(cli.Options[testharness.Config]{
 		Stdout: &stdout, Stderr: &stderr,
 		Configure: func(app *testharness.App, _ *testharness.Config) error {
-			return app.Engine().Register("stuck", testscript.Command(testharness.CmdUsage{Async: true}, func(inv *testscript.Invocation) (testharness.Task, error) {
+			engine, err := app.Engine()
+			if err != nil {
+				return err
+			}
+			return engine.Register("stuck", testscript.Command(testharness.CmdUsage{Async: true}, func(inv *testscript.Invocation) (testharness.Task, error) {
 				workdir = inv.State.Getwd()
 				inv.State.ShutdownTimeout = 20 * time.Millisecond
 				return func(context.Context) (string, string, error) {

@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/ext"
+	"git.tatikoma.dev/corpix/testharness/ext/ns"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -16,12 +19,16 @@ import (
 // The state is always torn down.
 func runScript(t *testing.T, app *testharness.App, program string) (string, error) {
 	t.Helper()
+	engine, err := app.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
 	state, err := testscript.NewState(context.Background(), t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	log := &strings.Builder{}
-	execErr := app.Engine().Execute(state, "script.txtar", bufio.NewReader(strings.NewReader(program)), log)
+	execErr := engine.Execute(state, "script.txtar", bufio.NewReader(strings.NewReader(program)), log)
 	closeErr := state.CloseAndWait(log)
 	err = execErr
 	if closeErr != nil {
@@ -43,7 +50,11 @@ func TestRegisterCommands(t *testing.T) {
 			out := string(text) + "\n"
 			return func(context.Context) (string, string, error) { return out, "", nil }, nil
 		})
-	if err := app.Engine().Register("reverse", reverse); err != nil {
+	engine, err := app.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Register("reverse", reverse); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,15 +66,19 @@ func TestRegisterCommands(t *testing.T) {
 		t.Errorf("transcript = %q; want the reversed text", log)
 	}
 
-	if err := app.Engine().Register("broken", nil); err == nil {
+	if err := engine.Register("broken", nil); err == nil {
 		t.Error("nil command registered without error")
 	}
 }
 
 func TestRegisterConds(t *testing.T) {
 	app := newApp(t)
+	engine, err := app.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cond := testscript.BoolCondition("always", true)
-	if err := app.Engine().RegisterCond("always", cond); err != nil {
+	if err := engine.RegisterCond("always", cond); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,19 +93,85 @@ func TestRegisterConds(t *testing.T) {
 	}
 }
 
+// TestEngineExposesRegistration pins that materializing the engine installs
+// the extensions and hands the engine out: registration then happens directly
+// on the engine, and the registry is frozen.
 func TestEngineExposesRegistration(t *testing.T) {
 	app := newApp(t)
-	if app.Engine() == nil {
-		t.Fatal("Engine() is nil")
-	}
-	cmd := testscript.Command(testscript.CmdUsage{Summary: "noop"}, func(*testscript.Invocation) (testscript.Task, error) { return nil, nil })
-	if err := app.Engine().Register("noop", cmd); err != nil {
+	engine, err := app.Engine()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := app.Engine().Lookup("noop"); !ok {
+	if engine == nil {
+		t.Fatal("Engine() is nil")
+	}
+	if again, err := app.Engine(); err != nil || again != engine {
+		t.Errorf("Engine() again = %v, %v; want the same engine", again, err)
+	}
+	cmd := testscript.Command(testscript.CmdUsage{Summary: "noop"}, func(*testscript.Invocation) (testscript.Task, error) { return nil, nil })
+	if err := engine.Register("noop", cmd); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := engine.Lookup("noop"); !ok {
 		t.Error("Lookup: command not found after Register")
 	}
 }
+
+func TestStandardToolboxInstallsNS(t *testing.T) {
+	app := newApp(t)
+	if _, ok := app.Extensions().Get(ns.Name); !ok {
+		t.Fatal("the ns extension is not registered")
+	}
+	if got, want := strings.Join(app.Extensions().Names(), ","), ns.Name; got != want {
+		t.Errorf("Names = %q; want %q", got, want)
+	}
+}
+
+func TestExtensionsUnregister(t *testing.T) {
+	app := newApp(t)
+	app.Extensions().MustUnregister(ns.Name)
+	if app.Extensions().Unregister(ns.Name) {
+		t.Error("Unregister reported true twice")
+	}
+	if _, err := runScript(t, app, "ns x exec true\n"); err == nil || !strings.Contains(err.Error(), "unknown command") {
+		t.Errorf("error = %v; want the unknown ns command", err)
+	}
+}
+
+func TestExtensionsOverride(t *testing.T) {
+	app := newApp(t)
+	if err := app.Extensions().Override(ns.Name, ns.WithDirectory(t.TempDir())); err != nil {
+		t.Fatalf("Override: %v", err)
+	}
+	// A failing override leaves the toolbox untouched and is an error, not a
+	// panic.
+	if err := app.Extensions().Override("missing", ns.WithDirectory(t.TempDir())); !errors.Is(err, ext.ErrNotFound) {
+		t.Errorf("Override error = %v; want ErrNotFound", err)
+	}
+}
+
+func TestEngineFreezesExtensions(t *testing.T) {
+	app := newApp(t)
+	if _, err := app.Engine(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r := recover()
+		err, ok := r.(error)
+		if !ok || !errors.Is(err, ext.ErrFrozen) {
+			t.Fatalf("recover = %v; want ErrFrozen", r)
+		}
+	}()
+	app.Extensions().Register(&frozenProbe{})
+	t.Error("Register was accepted after materialization")
+}
+
+// frozenProbe is an extension that must never be registered: the registry is
+// frozen in the test that uses it.
+type frozenProbe struct{}
+
+func (*frozenProbe) Name() string                     { return "frozen-probe" }
+func (*frozenProbe) Install(*testscript.Engine) error { return nil }
 
 // TestStandardToolboxPins that New registers enough of the engine defaults to
 // run a script with no setup: the toolbox is the application's baseline.

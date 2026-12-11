@@ -25,7 +25,12 @@ func newCLI(stdout, stderr io.Writer) *cli.CLI {
 		Stderr:   stderr,
 		Validate: func(cfg *distributionConfig) error { return cfg.Reverse.Validate() },
 		Configure: func(app *testharness.App, cfg *distributionConfig) error {
-			return app.Engine().Register("reverse", reverse.Command(cfg.Reverse))
+			rev, err := reverse.New(cfg.Reverse)
+			if err != nil {
+				return err
+			}
+			app.Extensions().MustRegister(rev)
+			return nil
 		},
 		Subcommands: []func() *cli.Subcommand{hello},
 	})

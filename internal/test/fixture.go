@@ -37,7 +37,11 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Engine().Register("harness", harnessCommand(binary)); err != nil {
+	engine, err := app.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Register("harness", harnessCommand(binary)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)

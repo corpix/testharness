@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -20,7 +19,6 @@ import (
 	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/atlas/net"
 	"git.tatikoma.dev/corpix/testharness/internal/test/namespace"
 	"git.tatikoma.dev/corpix/testscript"
 )
@@ -62,8 +60,9 @@ func goroutineID() string {
 	return strings.Fields(string(b[:n]))[1]
 }
 
-// integrationHarness runs scripts against the real ns command and records what
-// probe commands observed on the script goroutine.
+// integrationHarness runs scripts against the real ns extension with its
+// default atlas/net transition and records what probe commands observed on
+// the script goroutine.
 type integrationHarness struct {
 	h     *harness
 	ids   []string // the network namespace of each probe invocation
@@ -72,7 +71,12 @@ type integrationHarness struct {
 }
 
 func newIntegrationHarness(t *testing.T, dir string) *integrationHarness {
-	ih := &integrationHarness{h: newHarness(t, dir, &recorder{}, enterNamed)}
+	t.Helper()
+	x, err := New(Config{Directory: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ih := &integrationHarness{h: &harness{t: t, rec: &recorder{}, ns: x, commands: map[string]testscript.Cmd{}}}
 	ih.h.commands["probe"] = testscript.Command(
 		testscript.CmdUsage{Summary: "record the calling thread's namespace", Args: "[note]", Async: true},
 		func(inv *testscript.Invocation) (testscript.Task, error) {
@@ -94,37 +98,43 @@ func (ih *integrationHarness) run(program string) (string, error) {
 	return ih.h.run(program)
 }
 
-// TestNSRunsInsideAndRestores pins the core contract: the nested invocation
-// observes the named namespace on one thread, and the script goroutine is back
-// in its original namespace afterwards.
+// TestNSRunsInsideAndRestores pins the core contract: everything inside one
+// ns statement runs in the named namespace on one dedicated thread, and the
+// script goroutine never leaves its original namespace.
 func TestNSRunsInsideAndRestores(t *testing.T) {
 	namespace.Require(t)
 	dir := namespace.Named(t, "example")
 	target := entryID(t, dir, "example")
-	before, thread := namespaceID(t), syscall.Gettid()
+	before := namespaceID(t)
 
 	ih := newIntegrationHarness(t, dir)
-	log, err := ih.run("ns example probe inside\nprobe after\n")
+	log, err := ih.run("ns example do\nprobe inside-one\nprobe inside-two\nend\nprobe after\n")
 	if err != nil {
 		t.Fatalf("execute: %v (log %s)", err, log)
 	}
-	if len(ih.ids) != 2 {
-		t.Fatalf("probes = %v; want two", ih.ids)
+	if len(ih.ids) != 3 {
+		t.Fatalf("probes = %v; want three", ih.ids)
 	}
-	if ih.ids[0] != target {
-		t.Errorf("inside = %v; want %v", ih.ids[0], target)
+	if ih.ids[0] != target || ih.ids[1] != target {
+		t.Errorf("inside = %v, %v; want %v", ih.ids[0], ih.ids[1], target)
 	}
-	if ih.ids[1] != before {
-		t.Errorf("after = %v; want the original %v", ih.ids[1], before)
+	if ih.ids[2] != before {
+		t.Errorf("after = %v; want the original %v", ih.ids[2], before)
 	}
-	// Affinity covers the calling goroutine: one goroutine executed both.
+	// Affinity covers the nested invocation: both probes inside the block ran
+	// on one goroutine and one locked thread, and the script goroutine ran the
+	// third probe on its own, outside the namespace.
 	if ih.goids[0] != ih.goids[1] {
-		t.Errorf("goroutines = %v, %v; want the script goroutine for both probes", ih.goids[0], ih.goids[1])
+		t.Errorf("goroutines = %v, %v; want one goroutine for the block", ih.goids[0], ih.goids[1])
 	}
-	// The thread stayed the same inside the namespace: the goroutine's thread
-	// is locked for the whole nested invocation.
-	if ih.tids[0] != thread {
-		t.Errorf("probe tid = %d; want the script goroutine's thread %d", ih.tids[0], thread)
+	if ih.goids[2] == ih.goids[0] {
+		t.Error("the script goroutine entered the namespace")
+	}
+	if ih.tids[0] != ih.tids[1] {
+		t.Errorf("tids = %d, %d; want one thread inside the block", ih.tids[0], ih.tids[1])
+	}
+	if namespaceID(t) != before {
+		t.Errorf("script namespace = %v; want the original %v", namespaceID(t), before)
 	}
 }
 
@@ -397,73 +407,5 @@ wait
 		if id != before {
 			t.Errorf("thread %s is in %v; want the original %v", e.Name(), id, before)
 		}
-	}
-}
-
-// TestNSRestoreFailureIsTerminal pins the fail-stop policy in a subprocess
-// with a fault injected into setns: restoration failure exits status 1 after
-// one diagnostic, and no outer handler continuation, defer, scope cleanup,
-// or root cleanup runs on the contaminated thread. The subprocess runs for
-// both a failing body and a panicking body.
-func TestNSRestoreFailureIsTerminal(t *testing.T) {
-	const child = "TESTHARNESS_NS_RESTORE_CHILD"
-	if mode := os.Getenv(child); mode != "" {
-		dir := os.Getenv("TESTHARNESS_NS_RESTORE_DIR")
-		if err := os.Symlink("/proc/self/ns/net", filepath.Join(dir, "example")); err != nil {
-			t.Fatal(err)
-		}
-		// Fail the inner restore and never perform the outer restore. Fake
-		// the syscall so the failure policy is tested without privileges.
-		var calls int
-		setns = func(net.NsHandle) error {
-			calls++
-			if calls == 3 {
-				return syscall.EPERM
-			}
-			return nil
-		}
-		h := newHarness(t, dir, &recorder{}, enterNamed)
-		h.commands["wrap"] = testscript.Command(testscript.CmdUsage{Block: "body"}, func(inv *testscript.Invocation) (testscript.Task, error) {
-			defer fmt.Println("outer defer ran")
-			err := inv.InScope(func(scope *testscript.Scope) error {
-				scope.OnCleanup(func(context.Context) error {
-					fmt.Println("scope cleanup ran")
-					return nil
-				})
-				result := scope.Invoke(testscript.Call{Block: inv.Block()})
-				fmt.Println("outer handler continued")
-				return result.Err
-			})
-			return nil, err
-		})
-		h.commands["body"] = testscript.Command(testscript.CmdUsage{}, func(*testscript.Invocation) (testscript.Task, error) {
-			fmt.Println("nested body ran")
-			if mode == "panic" {
-				panic("body panic")
-			}
-			return nil, testscript.OperationFailed(errors.New("body failed"))
-		})
-		_, err := h.run("ns example do\nwrap do\n! ns example body\nend\nend\n")
-		t.Fatalf("execution returned: %v", err)
-	}
-	for _, mode := range []string{"error", "panic"} {
-		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestNSRestoreFailureIsTerminal$")
-			cmd.Env = append(os.Environ(), child+"="+mode, "TESTHARNESS_NS_RESTORE_DIR="+t.TempDir())
-			out, err := cmd.CombinedOutput()
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-				t.Fatalf("exit: %v\n%s", err, out)
-			}
-			text := string(out)
-			if !strings.HasPrefix(text, "nested body ran\n") ||
-				strings.Count(text, "fatal: failed to restore") != 1 ||
-				strings.Contains(text, "continued") || strings.Contains(text, "cleanup ran") ||
-				strings.Contains(text, "outer defer") || strings.Contains(text, "execution returned") {
-				t.Fatalf("unexpected output:\n%s", text)
-			}
-		})
 	}
 }

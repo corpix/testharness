@@ -1,6 +1,7 @@
-// Unit tests of the ns command around a stubbed transition: forms, forwarding,
-// classification and guard-failure handling run on every platform, while real
-// namespace switching is exercised by the Linux integration tests.
+// Unit tests of the ns extension around a stubbed transition: forms,
+// forwarding, classification and guard-failure handling run on every
+// platform, while real namespace switching is exercised by the Linux
+// integration tests.
 package ns
 
 import (
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -23,21 +25,24 @@ type recorder struct {
 
 func (r *recorder) add(event string) { r.events = append(r.events, event) }
 
-// harness runs scripts against an engine with the ns command under test and a
-// set of probe commands.
+// harness runs scripts against an engine with the ns extension under test and
+// a set of probe commands.
 type harness struct {
 	t        *testing.T
 	rec      *recorder
+	ns       *Extension
 	commands map[string]testscript.Cmd
 }
 
 const testDir = "/run/netns"
 
-func newHarness(t *testing.T, dir string, rec *recorder, enter enterFunc) *harness {
-	h := &harness{t: t, rec: rec, commands: map[string]testscript.Cmd{
-		"ns": newCommand(dir, enter),
-	}}
-	return h
+func newHarness(t *testing.T, dir string, rec *recorder, enter EnterFunc) *harness {
+	t.Helper()
+	x, err := New(Config{Directory: dir}, WithEnter(enter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &harness{t: t, rec: rec, ns: x, commands: map[string]testscript.Cmd{}}
 }
 
 // probe records its arguments and, when named done, blocks until its context
@@ -81,6 +86,9 @@ func execute(engine *testscript.Engine, state *testscript.State, program string,
 func (h *harness) run(program string) (string, error) {
 	h.t.Helper()
 	engine := testscript.NewEngine()
+	if err := h.ns.Install(engine); err != nil {
+		h.t.Fatal(err)
+	}
 	for name, cmd := range h.commands {
 		if err := engine.Register(name, cmd); err != nil {
 			h.t.Fatal(err)
@@ -98,23 +106,30 @@ func (h *harness) run(program string) (string, error) {
 	return log.String(), execErr
 }
 
-// stubEnter records the transition and runs the body unless entry fails.
+// stubEnter records the transition and runs the body unless entry fails. It
+// can also fail the restoration after the body ran, which a real atlas/net
+// transition reports the same way.
 type stubEnter struct {
-	rec      *recorder
-	failFor  string       // namespace name that fails to enter
-	failWith error        // the enter failure
-	body     func() error // the last body, for tests that run it themselves
-	entered  bool         // whether a body ran
+	rec         *recorder
+	failFor     string       // namespace name that fails to enter
+	failWith    error        // the enter failure
+	restoreWith error        // the restoration failure, reported after the body ran
+	body        func() error // the last body, for tests that run it themselves
+	entered     bool         // whether a body ran
 }
 
 func (s *stubEnter) enter(dir, name string, fn func() error) error {
 	s.rec.add("enter " + dir + " " + name)
 	if name == s.failFor {
-		return enterError{s.failWith}
+		return s.failWith
 	}
 	s.body = fn
 	s.entered = true
-	return fn()
+	err := fn()
+	if s.restoreWith != nil {
+		return s.restoreWith
+	}
+	return err
 }
 
 func TestCommandForms(t *testing.T) {
@@ -268,6 +283,24 @@ func TestCommandOutcomeClassification(t *testing.T) {
 		}
 	})
 
+	t.Run("restoration failure is terminal", func(t *testing.T) {
+		s := &stubEnter{rec: &recorder{}, restoreWith: errors.New("restore boom")}
+		h := newHarness(t, testDir, s.rec, s.enter)
+		h.probe("probe", nil)
+		if _, err := h.run("! ns example probe\n"); err == nil || !strings.Contains(err.Error(), "restore boom") {
+			t.Fatalf("error = %v; want the terminal restoration failure", err)
+		}
+	})
+
+	t.Run("restoration failure preserves the body outcome", func(t *testing.T) {
+		s := &stubEnter{rec: &recorder{}, restoreWith: errors.New("restore boom")}
+		h := newHarness(t, testDir, s.rec, s.enter)
+		h.fail("boom", testscript.OperationFailed(errors.New("nested boom")))
+		_, err := h.run("ns example boom\n")
+		if err == nil || !strings.Contains(err.Error(), "restore boom") || !strings.Contains(err.Error(), "nested boom") {
+			t.Fatalf("error = %v; want both the body outcome and the restoration failure", err)
+		}
+	})
 }
 
 // TestCommandStopPropagates pins that a control outcome inside the block ends
@@ -308,4 +341,134 @@ func TestProbeIsolation(t *testing.T) {
 	if got := strings.Join(s2.rec.events, "|"); got != "enter /run/netns example|probe hello" {
 		t.Errorf("nested events = %q; want the transition and the probe", got)
 	}
+}
+
+func TestNewValidates(t *testing.T) {
+	if _, err := New(Config{Directory: ""}); err == nil {
+		t.Error("an empty directory was accepted")
+	}
+	if _, err := New(Config{Directory: testDir}, WithEnter(nil)); err == nil {
+		t.Error("a nil enter was accepted")
+	}
+	x, err := New(Config{Directory: testDir})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if x.Name() != Name {
+		t.Errorf("Name = %q; want %q", x.Name(), Name)
+	}
+}
+
+// TestOptionsReconfigure pins the option contract: an option applies to a
+// copy, the original stays untouched, and an ns option rejects another
+// extension.
+func TestOptionsReconfigure(t *testing.T) {
+	x, err := New(Config{Directory: testDir}, WithDirectory("other"), WithEnter(func(dir, name string, fn func() error) error { return fn() }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s := &stubEnter{rec: &recorder{}}
+	h := newHarness(t, testDir, s.rec, s.enter)
+	h.probe("probe", nil)
+	if _, err := h.run("ns example probe hi\n"); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	// The original extension kept its own enter: the stub saw the transition,
+	// not the option's replacement.
+	if got := strings.Join(s.rec.events, "|"); !strings.Contains(got, "enter /run/netns example") {
+		t.Errorf("events = %q; want the original transition", got)
+	}
+
+	updated, err := x.With(WithDirectory("replaced"))
+	if err != nil {
+		t.Fatalf("With: %v", err)
+	}
+	if updated.Name() != Name {
+		t.Errorf("With changed the name to %q", updated.Name())
+	}
+	if _, err := x.With(foreignOption{}); !errors.Is(err, ext.ErrInvalidOption) {
+		t.Errorf("With error = %v; want ErrInvalidOption", err)
+	}
+
+	// An ns option applied to another extension reports ErrInvalidOption.
+	other := &namedExtension{name: "other"}
+	if err := (WithDirectory("x")).Apply(other); !errors.Is(err, ext.ErrInvalidOption) {
+		t.Errorf("Apply error = %v; want ErrInvalidOption", err)
+	}
+}
+
+// TestRegistryOverride drives the extension through the shared registry:
+// override replaces the extension only when every option applies, and the
+// replacement is what installs.
+func TestRegistryOverride(t *testing.T) {
+	r := ext.NewRegistry()
+	x, err := New(Config{Directory: testDir}, WithEnter(func(dir, name string, fn func() error) error { return fn() }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	r.MustRegister(x)
+
+	s := &stubEnter{rec: &recorder{}}
+	if err := r.Override(Name, WithEnter(s.enter)); err != nil {
+		t.Fatalf("Override: %v", err)
+	}
+	h := &harness{t: t, rec: s.rec, commands: map[string]testscript.Cmd{}}
+	h.probe("probe", nil)
+
+	engine := testscript.NewEngine()
+	if err := r.Install(engine); err != nil {
+		t.Fatal(err)
+	}
+	for name, cmd := range h.commands {
+		if err := engine.Register(name, cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err := testscript.NewState(context.Background(), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &strings.Builder{}
+	if err := execute(engine, state, "ns example probe hi\n", log); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if err := state.CloseAndWait(log); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if got, want := strings.Join(s.rec.events, "|"), "enter /run/netns example|probe hi"; got != want {
+		t.Errorf("events = %q; want %q", got, want)
+	}
+
+	// A failing option leaves the registered extension untouched, a foreign
+	// option is rejected through the option interface, and options aimed at
+	// another extension cannot reach a non-configurable one.
+	if err := r.Override(Name, WithEnter(nil)); err == nil {
+		t.Error("Override accepted a nil enter")
+	}
+	if _, ok := r.Get(Name); !ok {
+		t.Error("the extension disappeared")
+	}
+	if err := r.Override(Name, foreignOption{}); err == nil || !errors.Is(err, ext.ErrInvalidOption) {
+		t.Errorf("Override error = %v; want ErrInvalidOption", err)
+	}
+	r.MustRegister(&namedExtension{name: "other"})
+	if err := r.Override("other", WithDirectory("x")); err == nil || !errors.Is(err, ext.ErrNotConfigurable) {
+		t.Errorf("Override error = %v; want ErrNotConfigurable", err)
+	}
+}
+
+// namedExtension is a minimal alien extension for rejection tests.
+type namedExtension struct {
+	name string
+}
+
+func (e *namedExtension) Name() string { return e.name }
+
+func (e *namedExtension) Install(*testscript.Engine) error { return nil }
+
+// foreignOption never applies to the ns extension.
+type foreignOption struct{}
+
+func (foreignOption) Apply(e ext.Extension) error {
+	return errors.Wrapf(ext.ErrInvalidOption, "does not apply to %T", e)
 }

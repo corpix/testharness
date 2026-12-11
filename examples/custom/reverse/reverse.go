@@ -10,6 +10,9 @@ import (
 	"git.tatikoma.dev/corpix/testscript"
 )
 
+// Name is the extension's name: the script command it installs.
+const Name = "reverse"
+
 type Config struct {
 	Suffix string `yaml:"suffix" default:"" description:"String appended to reversed text." pattern:"^[^\\r\\n]*$"`
 }
@@ -29,11 +32,28 @@ func Text(text string) string {
 	return string(runes)
 }
 
-func Command(cfg Config) testharness.Cmd {
-	return testscript.Command(
+// An Extension provides the reverse command with its configuration.
+type Extension struct {
+	cfg Config
+}
+
+// New validates cfg and returns the reverse extension.
+func New(cfg Config) (*Extension, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &Extension{cfg: cfg}, nil
+}
+
+// Name returns the extension's name: the script command it installs.
+func (e *Extension) Name() string { return Name }
+
+// Install registers the reverse command on the engine.
+func (e *Extension) Install(engine *testscript.Engine) error {
+	return engine.Register(Name, testscript.Command(
 		testharness.CmdUsage{Summary: "print the text reversed", Args: "text..."},
 		func(inv *testharness.Invocation) (testharness.Task, error) {
-			out := Text(strings.Join(inv.Args, " ")) + cfg.Suffix + "\n"
+			out := Text(strings.Join(inv.Args, " ")) + e.cfg.Suffix + "\n"
 			return func(context.Context) (string, string, error) { return out, "", nil }, nil
-		})
+		}))
 }

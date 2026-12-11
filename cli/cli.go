@@ -240,6 +240,11 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 				return ctx, err
 			}
 		}
+		// Materialize the engine before the action runs, so extension
+		// installation failures surface as invocation errors.
+		if _, err := app.Engine(); err != nil {
+			return ctx, err
+		}
 		return context.WithValue(ctx, appKey{}, app), nil
 	}
 	root := &Subcommand{

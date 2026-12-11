@@ -1,45 +1,69 @@
 // Package testharness hosts the testscript engine and the standard toolbox:
-// a configured application with the standard extensions, the script
-// execution a CLI or an embedding caller drives, and the typed configuration
-// both share. The process-facing surface — command dispatch, configuration
-// files, and presentation — is the cli package built on top of it.
+// an application with the standard extensions, the script execution a CLI or
+// an embedding caller drives, and the typed configuration both share. The
+// process-facing surface — command dispatch, configuration files, and
+// presentation — is the cli package built on top of it.
 //
-// A distribution composes the two: it embeds Config, registers its script
-// commands and CLI subcommands, and hands the process to cli.New. Embedded
-// callers without a command line use New and RunScript directly.
+// A distribution composes the two: it embeds Config, registers its extensions
+// through the application's registry, and hands the process to cli.New.
+// Embedded callers without a command line use New and RunScript directly.
 package testharness
 
 import (
-	"path/filepath"
+	"sync"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testharness/ext/ns"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
-// App owns a configured engine. After registration, independent script runs
-// can share it. Callers must synchronize shared writers and other resources.
+// App owns an extension registry and, once materialized, the configured
+// engine built from it. Registration happens through [App.Extensions] before
+// the first engine materialization; after it, the registry is frozen and
+// independent script runs share the engine. Callers must synchronize shared
+// writers and other resources.
 type App struct {
-	engine *Engine
+	mu       sync.Mutex
+	exts     *Registry
+	engine   *Engine
+	buildErr error
 }
 
-// New validates an effective configuration and initializes the standard
-// toolbox. To start from the standard defaults, use Defaults[Config].
+// New initializes the standard toolbox: the registry starts with the standard
+// extensions built from the effective configuration. To start from the
+// standard defaults, use Defaults[Config].
 func New(cfg Config) (*App, error) {
-	if err := cfg.NS.Validate(); err != nil {
+	exts := ext.NewRegistry()
+	toolbox, err := ns.New(cfg.NS)
+	if err != nil {
 		return nil, err
 	}
-	dir, err := filepath.Abs(cfg.NS.Directory)
-	if err != nil {
-		return nil, errors.Errorf("ns.directory: %w", err)
-	}
-	engine := testscript.NewEngine()
-	if err := engine.Register("ns", ns.Command(dir)); err != nil {
-		return nil, errors.Errorf("register ns: %w", err)
-	}
-	return &App{engine: engine}, nil
+	exts.MustRegister(toolbox)
+	return &App{exts: exts}, nil
 }
 
-// Engine returns the underlying engine. Register commands and conditions
-// before executing scripts.
-func (a *App) Engine() *Engine { return a.engine }
+// Extensions returns the application's extension registry. Register,
+// unregister and override extensions before materializing the engine; the
+// registry is frozen afterwards.
+func (a *App) Extensions() *Registry { return a.exts }
+
+// Engine materializes the underlying engine from the extension registry: the
+// registry is frozen and every extension installs its commands and
+// conditions, in sorted name order. Later calls return the same engine.
+// Register commands and conditions directly on the returned engine before
+// executing scripts.
+func (a *App) Engine() (*Engine, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.engine != nil || a.buildErr != nil {
+		return a.engine, a.buildErr
+	}
+	engine := testscript.NewEngine()
+	a.exts.Freeze()
+	if err := a.exts.Install(engine); err != nil {
+		a.buildErr = err
+		return nil, err
+	}
+	a.engine = engine
+	return engine, nil
+}

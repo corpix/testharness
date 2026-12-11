@@ -26,10 +26,14 @@ func TestRunScriptReportsGoexitDuringExecutionAndTeardown(t *testing.T) {
 			})
 		})
 	})
-	if err := app.Engine().Register("exit_thread", command); err != nil {
+	engine, err := app.Engine()
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err := app.RunScript(t.Context(), &testharness.Run{
+	if err := engine.Register("exit_thread", command); err != nil {
+		t.Fatal(err)
+	}
+	_, err = app.RunScript(t.Context(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("exit_thread\n")},
 		Workdir: t.TempDir(),
 	})
@@ -110,13 +114,17 @@ func TestRunScriptPassAndFail(t *testing.T) {
 func TestRunScriptTeardownJoinsOperations(t *testing.T) {
 	app := newApp(t)
 	started, done := make(chan struct{}, 1), make(chan struct{}, 1)
-	if err := app.Engine().Register("hang", hang(started, done)); err != nil {
+	engine, err := app.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Register("hang", hang(started, done)); err != nil {
 		t.Fatal(err)
 	}
 
 	// The script cancels the operation but does not wait for it: teardown
 	// joins what the script left behind, and the script still passes.
-	_, err := app.RunScript(context.Background(), &testharness.Run{
+	_, err = app.RunScript(context.Background(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("hang &worker\ncancel worker\n")},
 		Workdir: t.TempDir(),
 		Log:     io.Discard,
@@ -139,7 +147,11 @@ func TestRunScriptTeardownJoinsOperations(t *testing.T) {
 func TestRunScriptCancellation(t *testing.T) {
 	app := newApp(t)
 	started, done := make(chan struct{}, 2), make(chan struct{}, 2)
-	if err := app.Engine().Register("hang", hang(started, done)); err != nil {
+	engine, err := app.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Register("hang", hang(started, done)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -185,12 +197,16 @@ func TestRunScriptPanicIsAnError(t *testing.T) {
 		func(*testscript.Invocation) (testscript.Task, error) {
 			panic("body explosion")
 		})
-	if err := app.Engine().Register("boom", boom); err != nil {
+	engine, err := app.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Register("boom", boom); err != nil {
 		t.Fatal(err)
 	}
 
 	stdout := &bytes.Buffer{}
-	_, err := app.RunScript(context.Background(), &testharness.Run{
+	_, err = app.RunScript(context.Background(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("boom\n")},
 		Workdir: t.TempDir(),
 		Log:     stdout,

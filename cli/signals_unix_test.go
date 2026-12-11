@@ -38,7 +38,11 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 				}}
 			}},
 			Configure: func(app *testharness.App, _ *testharness.Config) error {
-				return app.Engine().Register("stall", testscript.Command(testharness.CmdUsage{Async: true}, func(inv *testharness.Invocation) (testharness.Task, error) {
+				engine, err := app.Engine()
+				if err != nil {
+					return err
+				}
+				return engine.Register("stall", testscript.Command(testharness.CmdUsage{Async: true}, func(inv *testharness.Invocation) (testharness.Task, error) {
 					background := inv.Background
 					return func(ctx context.Context) (string, string, error) {
 						if background {

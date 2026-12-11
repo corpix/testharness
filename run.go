@@ -69,6 +69,10 @@ func (a *App) RunScript(ctx context.Context, run *Run) (Execution, error) {
 	if run.Workdir == "" {
 		return execution, errors.Errorf("%s: no working directory", name)
 	}
+	engine, err := a.Engine()
+	if err != nil {
+		return execution, errors.Errorf("%s: %w", name, err)
+	}
 	workdir, err := filepath.Abs(run.Workdir)
 	if err != nil {
 		return execution, errors.Errorf("%s: %w", name, err)
@@ -124,7 +128,7 @@ func (a *App) RunScript(ctx context.Context, run *Run) (Execution, error) {
 			if err := state.ExtractFiles(run.Script); err != nil {
 				return errors.Errorf("%s: %w", name, err)
 			}
-			execution, err = a.engine.ExecuteWith(state, name, bufio.NewReader(bytes.NewReader(run.Script.Comment)),
+			execution, err = engine.ExecuteWith(state, name, bufio.NewReader(bytes.NewReader(run.Script.Comment)),
 				testscript.ExecuteOptions{Log: log, FailuresOnly: run.FailuresOnly})
 			return err
 		})
