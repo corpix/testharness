@@ -91,7 +91,9 @@ func hello(app *testharness.App) *testharness.Subcommand {
 			}); err != nil {
 				return err
 			}
-			fmt.Print(stdout.String())
+			// The transcript goes to the application's stdout, so embedding
+			// consumers can redirect it.
+			fmt.Fprint(app.Stdout, stdout.String())
 			return nil
 		},
 	}
