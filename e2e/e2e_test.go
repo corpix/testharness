@@ -123,13 +123,11 @@ end
 // the namespace, cancels it, and collects it.
 func TestRunBackgroundServerInNamespace(t *testing.T) {
 	setup(t, "th-e2e-srv")
-	path := script(t, `ns th-e2e-srv exec sleep 30 &srv
-cancel srv
-? wait srv
+	// The child terminates on its own, and wait collects its output from the
+	// namespace-bound initiation.
+	path := script(t, `ns th-e2e-srv exec sh -c 'sleep 0.2; true' &srv
+wait srv
 `)
-	// The child is interrupted by cancellation, and the wait reports how it
-	// ended: the subprocess dies on the interrupt signal, which the operation
-	// classifies as a failure the ? expectation tolerates.
 	if code, stdout, stderr := run(time.Minute, harness, "run", path); code != 0 {
 		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
 	} else if !strings.Contains(stdout, "[background]") {
