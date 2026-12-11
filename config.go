@@ -68,7 +68,11 @@ func decodeConfig(data []byte, cfg any) error {
 		}
 		return errors.New("expected a single YAML document")
 	}
-	if err := prepareYAML(document.Content[0], reflect.ValueOf(cfg).Elem()); err != nil {
+	root := document.Content[0]
+	if root.ShortTag() == "!!null" {
+		return errors.Errorf("line %d: expected a YAML mapping, got null", root.Line)
+	}
+	if err := prepareYAML(root, reflect.ValueOf(cfg).Elem()); err != nil {
 		return err
 	}
 	decoder = yaml.NewDecoder(bytes.NewReader(data))
@@ -157,8 +161,9 @@ func yamlField(value reflect.Value, name string) reflect.Value {
 		if !field.IsExported() {
 			continue
 		}
-		tag, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-		if field.Tag.Get("yaml") == ",inline" && field.Type.Kind() == reflect.Struct {
+		tag, opts, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		inline := opts == "inline"
+		if inline && field.Type.Kind() == reflect.Struct {
 			if nested := yamlField(value.Field(i), name); nested.IsValid() {
 				return nested
 			}
@@ -167,6 +172,65 @@ func yamlField(value reflect.Value, name string) reflect.Value {
 		}
 	}
 	return reflect.Value{}
+}
+
+// validateConfigShape enforces the documented configuration contract on a
+// distribution's type before any file is decoded: every exported field needs
+// an explicit yaml name (or a struct inline), omitempty is rejected because a
+// zero override must survive a show/reload round trip, and only the supported
+// kinds appear. The strict decoder's behavior would otherwise silently bypass
+// the adapter for untagged fields.
+func validateConfigShape(t reflect.Type, path string, depth int) error {
+	if depth > 16 {
+		return errors.Errorf("configuration type %s nests too deeply or is recursive", path)
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		for i := range t.NumField() {
+			field := t.Field(i)
+			if !field.IsExported() {
+				continue
+			}
+			name, opts, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+			at := field.Name
+			if path != "" {
+				at = path + "." + at
+			}
+			if opts == "omitempty" {
+				return errors.Errorf("configuration field %s must not use omitempty: zero values have to round-trip", at)
+			}
+			inline := opts == "inline"
+			switch {
+			case name == "-":
+			case inline:
+				if kind := field.Type; kind.Kind() != reflect.Struct {
+					return errors.Errorf("configuration field %s: inline requires a struct", at)
+				}
+			case name == "":
+				return errors.Errorf("configuration field %s needs an explicit yaml name", at)
+			}
+			if err := validateConfigShape(field.Type, at, depth+1); err != nil {
+				return err
+			}
+		}
+	case reflect.Slice:
+		return validateConfigShape(t.Elem(), path+"[]", depth+1)
+	case reflect.Map:
+		if t.Key().Kind() != reflect.String {
+			return errors.Errorf("configuration map %s needs string keys", path)
+		}
+		return validateConfigShape(t.Elem(), path+"{}", depth+1)
+	case reflect.String, reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+	default:
+		return errors.Errorf("configuration field %s has unsupported kind %s", path, t.Kind())
+	}
+	return nil
 }
 
 func configSchema(cfg any) (jsonschema.Schema, error) {

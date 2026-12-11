@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"reflect"
 	"syscall"
 	"time"
 
@@ -81,9 +82,17 @@ func (c *CLI) main(args []string) int {
 		var sig os.Signal
 		select {
 		case sig = <-signals:
-			// Restore default handling before notifying the action.
+			// Restore default handling for any later signal, then check
+			// whether the dispatch completed while the notification was
+			// pending: a run that finished before the signal was accepted
+			// returns normally and keeps its own outcome.
 			signal.Stop(signals)
-			cancel()
+			select {
+			case <-dispatchDone:
+				sig = nil
+			default:
+				cancel()
+			}
 		case <-dispatchDone:
 		}
 		interrupted <- sig
@@ -126,6 +135,10 @@ func AppFromContext(ctx context.Context) (*App, bool) {
 }
 
 func cliRoot[C interface{ StandardConfig() Config }](opts CLIOptions[C]) (*Subcommand, error) {
+	var shape C
+	if err := validateConfigShape(reflect.TypeOf(shape), "", 0); err != nil {
+		return nil, err
+	}
 	resolve := func(cmd *Subcommand, useFile bool) (C, error) {
 		cfg, err := Defaults[C]()
 		if err != nil {
@@ -233,6 +246,7 @@ func usageError(_ context.Context, cmd *Subcommand, err error, _ bool) error {
 func runCommand(initialize cli.BeforeFunc) *Subcommand {
 	return &Subcommand{
 		Name: "run", Usage: "execute a script", ArgsUsage: "SCRIPT",
+		Description:     "Executes one txtar script. --verbose and --quiet are mutually exclusive.",
 		HideHelpCommand: true, OnUsageError: usageError,
 		Flags: []Flag{
 			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "stream the execution transcript"},

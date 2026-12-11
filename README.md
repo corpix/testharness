@@ -143,6 +143,9 @@ func main() {
 ```
 
 CLI actions can retrieve their configured app with `AppFromContext`.
+Configuration is loaded and validated, and the application initialized,
+before a custom action's own argument checks run, so a custom subcommand
+reports configuration problems even when its arguments are also wrong.
 Script commands use the aliased testscript contracts in `testharness`
 and register through `app.Engine()`. CLI subcommands are urfave/cli
 commands; each factory returns a fresh command tree. For embedding

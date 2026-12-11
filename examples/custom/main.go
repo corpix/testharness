@@ -52,7 +52,7 @@ func hello() *testharness.Subcommand {
 			if err != nil {
 				return err
 			}
-			defer os.RemoveAll(workdir)
+			defer func() { _ = os.RemoveAll(workdir) }()
 			app, _ := testharness.AppFromContext(ctx)
 			return app.RunScript(ctx, &testharness.Run{
 				Name: "hello.txtar", Script: script, Workdir: workdir,

@@ -47,7 +47,7 @@ func TestConsoleModes(t *testing.T) {
 			{[]string{"-q", "fail.txtar"}, "", true},
 		} {
 			stdout, stderr, err := inProcess(t, append([]string{"run"}, tt.args...)...)
-			out := regexp.MustCompile(`\([0-9]+(?:ms|s)\)`).ReplaceAllString(stdout.String(), "(<time>)")
+			out := regexp.MustCompile(`\((?:\d+m)?\d+(?:\.\d+)?(?:ms|s)\)`).ReplaceAllString(stdout.String(), "(<time>)")
 			if (err != nil) != tt.fail || out != tt.out {
 				t.Errorf("%q %v: stdout=%q stderr=%q error=%v; want stdout=%q", header, tt.args, stdout, stderr, err, tt.out)
 			}

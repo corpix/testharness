@@ -65,6 +65,7 @@ func TestConfigRejectsInvalidYAML(t *testing.T) {
 		{"ns: {}\nns: {}\n", "already defined"},
 		{"ns: {}\n---\nns: {}\n", "single YAML document"},
 		{"ns: null\n", "optional pointer"},
+		{"---\n", "got null"},
 		{"ns:\n  directory: 5\n", "expected string"},
 		{"ns: {<<: {directory: /run/netns}}\n", "merges are not supported"},
 	} {
@@ -174,6 +175,39 @@ func requireConfigError(t *testing.T, stdout *bytes.Buffer, err error, want stri
 	if stdout.Len() != 0 || !errors.As(err, &status) || status.Status != testharness.StatusUsage ||
 		!strings.Contains(err.Error(), want) {
 		t.Errorf("stdout=%q error=%v; want usage failure containing %q", stdout, err, want)
+	}
+}
+
+func shapeProbe[C interface{ StandardConfig() testharness.Config }](t *testing.T) error {
+	t.Helper()
+	app := testharness.NewCLI(testharness.CLIOptions[C]{Stdout: new(bytes.Buffer), Stderr: new(bytes.Buffer)})
+	return app.Run(context.Background(), nil)
+}
+
+func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
+	type untagged struct {
+		testharness.Config `yaml:",inline"`
+		Notes              string
+	}
+	type omitted struct {
+		testharness.Config `yaml:",inline"`
+		Value              string `yaml:"value,omitempty"`
+	}
+	type inlined struct {
+		testharness.Config `yaml:",inline"`
+		Items              []string `yaml:"items,inline"`
+	}
+	for _, tt := range []struct {
+		name, want string
+		call       func() error
+	}{
+		{"untagged", "needs an explicit yaml name", func() error { return shapeProbe[untagged](t) }},
+		{"omitted", "must not use omitempty", func() error { return shapeProbe[omitted](t) }},
+		{"inlined", "inline requires a struct", func() error { return shapeProbe[inlined](t) }},
+	} {
+		if err := tt.call(); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: error = %v; want %q", tt.name, err, tt.want)
+		}
 	}
 }
 
