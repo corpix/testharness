@@ -1,4 +1,4 @@
-// Package test provides fixture and namespace helpers for harness tests.
+// Package test provides the fixture runner for harness tests.
 package test
 
 import (
