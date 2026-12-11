@@ -307,6 +307,7 @@ func TestConfigShapeRejectsHookedTypes(t *testing.T) {
 		{"time", "time.Time"},
 		{"text hooks", "textValue"},
 		{"yaml hooks", "yamlValue"},
+		{"map key duration", "map key duration"},
 	} {
 		if err := shapeProbeHooked(t, tt.kind); err == nil ||
 			!strings.Contains(err.Error(), "unsupported decoding hooks") {
@@ -342,6 +343,12 @@ func shapeProbeHooked(t *testing.T, kind string) error {
 			Custom             yamlValue `yaml:"custom"`
 		}
 		return shapeProbe[distribution](t)
+	case "map key duration":
+		type distribution struct {
+			testharness.Config `yaml:",inline"`
+			Labels             map[hookedKey]string `yaml:"labels"`
+		}
+		return shapeProbe[distribution](t)
 	}
 }
 
@@ -358,6 +365,13 @@ type yamlValue struct{}
 
 func (yamlValue) MarshalYAML() (any, error)         { return nil, nil }
 func (t *yamlValue) UnmarshalYAML(*yaml.Node) error { return nil }
+
+// hookedKey is a string-keyed map key with text hooks: the configuration
+// contract excludes it even where the key kind itself is supported.
+type hookedKey string
+
+func (hookedKey) MarshalText() ([]byte, error)  { return []byte("key"), nil }
+func (t *hookedKey) UnmarshalText([]byte) error { return nil }
 
 func TestConfigShapeAcceptsContractFields(t *testing.T) {
 	type distribution struct {
