@@ -53,7 +53,10 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	var log strings.Builder
 	result, err := app.RunScript(ctx, &testharness.Run{
 		Name: name, Script: txtar.Parse(data), Workdir: t.TempDir(), Log: &log,
-		Environ: append(append(os.Environ(), env...), "TMPDIR="+t.TempDir()),
+		// On failure the fixture reports the failing section, not the whole
+		// transcript: passing sections are noise around the diff that matters.
+		FailuresOnly: true,
+		Environ:      append(append(os.Environ(), env...), "TMPDIR="+t.TempDir()),
 	})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, &log)
