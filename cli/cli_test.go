@@ -1,4 +1,4 @@
-package testharness_test
+package cli_test
 
 import (
 	"bytes"
