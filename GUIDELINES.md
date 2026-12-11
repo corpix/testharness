@@ -27,10 +27,19 @@ import the standard library as `stderrors "errors"` alongside.
 
 ## Extensions
 
-- Standard script commands live in `ext/<name>`, one package per extension.
-  Keep an extension's typed configuration and validation in its own
-  package. The standard toolbox is installed in `New`; domain-specific
-  commands and settings belong to custom distributions.
+- Standard script extensions live in `ext/<name>`, one package per extension.
+  An extension implements the `ext.Extension` contract — a name plus
+  `Install` on an engine — keeps its typed configuration and validation in
+  its own package, and accepts reconfiguration through `ext.Option` when it
+  implements `ext.Configurable`. The standard toolbox is registered in
+  `New`; domain-specific commands and settings belong to custom
+  distributions.
+- The application's registry is `App.Extensions()`: `Register`,
+  `MustRegister`, `Unregister`, `MustUnregister`, `Override`,
+  `MustOverride` before the engine is materialized; the registry freezes
+  when `App.Engine()` builds the engine. Register script commands and
+  conditions directly on the materialized engine only for engine-level
+  additions a distribution composes itself.
 - The engine's command contract is the default extension mechanism: a script
   command is a plain `testscript.Cmd`, written against the aliased contracts
   in the root package or against the engine directly.
@@ -39,9 +48,8 @@ import the standard library as `stderrors "errors"` alongside.
   dispatch, configuration files, presentation, and exit statuses — is the
   `cli` package; it depends on the root, never the reverse.
 - Supply fresh urfave/cli subcommands through `cli.Options.Subcommands`.
-  Register script commands and conditions through `App.Engine()` before
-  running scripts. Copy the settings retained by an extension if the
-  caller may mutate them. Per-run settings belong to `Run`.
+  Copy the settings retained by an extension if the caller may mutate them.
+  Per-run settings belong to `Run`.
 - Custom distributions embed the standard `Config` into a typed YAML
   root. Keep YAML names, declarative defaults and schema annotations on
   those types. Validate defaults and effective settings before use;

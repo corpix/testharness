@@ -4,7 +4,8 @@ A general-purpose, extensible CLI toolkit for infrastructure testing, built on
 top of [`testscript`](https://git.tatikoma.dev/corpix/testscript). Testharness
 is an additive layer: the engine stays the sole script execution machinery,
 and this repository adds the host around it — the public application API and
-the standard commands in the `testharness` package, the process-facing CLI in
+the extension contract in the `testharness` and `testharness/ext` packages,
+the standard extensions under `ext/`, the process-facing CLI in
 `testharness/cli`, and the `testharness` executable.
 
 ## Usage
@@ -109,18 +110,17 @@ ns example do
 end
 ```
 
-The nested invocation runs on the calling goroutine with its thread locked, so
-commands, foreground tasks, block bodies and cleanups disposed within the
-invocation execute there on one operating thread. The previous namespace
-is restored on return, failure, cancellation and panic. If restoration
-fails, the guard prints a fatal diagnostic to process stderr and exits
-with status 1 before any outer handler or cleanup can run. This applies
-to embedded use too; a host needing isolation should run namespace
-scripts in a subprocess. Deferred cleanup and workdir removal may be lost.
-Background statements bind their initiation: a subprocess started by `exec`
-inherits the namespace, while a task that runs in its own goroutine does not
-and must capture and enter the namespace itself. See the
-[ns package documentation](ext/ns/ns.go) for the full contract.
+The nested invocation runs on a dedicated goroutine whose operating thread is
+locked, so commands, foreground tasks, block bodies and cleanups disposed
+within the invocation execute there on one thread. The previous namespace is
+restored on return, failure, cancellation and panic. If restoration fails,
+the thread stays locked in the foreign namespace: the Go runtime retires it
+and never runs another goroutine on it, and the transition reports the
+failure, which fails the script. Background statements bind their
+initiation: a subprocess started by `exec` inherits the namespace, while a
+task that runs in its own goroutine does not and must capture and enter the
+namespace itself. See the [ns package documentation](ext/ns/ns.go) for the
+full contract.
 
 ## Building a distribution
 
@@ -128,8 +128,8 @@ The library core — the configured application, script execution, and
 configuration types — is the `testharness` package; the process surface is
 the `cli` package built on it. The standard executable calls
 `cli.New(cli.Options[testharness.Config]{}).Main()`. A custom distribution
-composes a typed config and adds script commands, conditions and CLI
-subcommand factories:
+composes a typed config and adds extensions — script commands and
+conditions — and CLI subcommand factories:
 
 ```go
 package main
@@ -148,7 +148,12 @@ func main() {
 	cli.New(cli.Options[Config]{
 		Validate: func(cfg *Config) error { return cfg.Reverse.Validate() },
 		Configure: func(app *testharness.App, cfg *Config) error {
-			return app.Engine().Register("reverse", reverse.Command(cfg.Reverse))
+			rev, err := reverse.New(cfg.Reverse)
+			if err != nil {
+				return err
+			}
+			app.Extensions().MustRegister(rev)
+			return nil
 		},
 		Subcommands: []func() *cli.Subcommand{hello},
 	}).Main()
@@ -159,11 +164,15 @@ CLI actions can retrieve their configured app with `cli.AppFromContext`.
 Configuration is loaded and validated, and the application initialized,
 before a custom action's own argument checks run, so a custom subcommand
 reports configuration problems even when its arguments are also wrong.
-Script commands use the aliased testscript contracts in `testharness`
-and register through `app.Engine()`. CLI subcommands are urfave/cli
-commands; each factory returns a fresh command tree. For embedding
-without a CLI, start with `Defaults[testharness.Config]()`, set any
-overrides, and pass the result to `New(cfg)`. `New` never discovers
+An extension is a named unit of the toolbox — `Name` plus `Install` on an
+engine — and may accept options through the `ext` package's `Option`
+contract; the application's registry (`app.Extensions()`) supports
+`Register`, `Unregister`, `Override` and their `Must*` forms before the
+engine is materialized, and freezes afterwards. Script commands use the
+aliased testscript contracts in `testharness`. CLI subcommands are
+urfave/cli commands; each factory returns a fresh command tree. For
+embedding without a CLI, start with `Defaults[testharness.Config]()`, set
+any overrides, and pass the result to `New(cfg)`. `New` never discovers
 configuration files. `app.RunScript` takes a caller-owned workdir and
 optional transcript writer. Independent runs can share a configured app
 with separate state, workdirs, and writers. Register extensions before
