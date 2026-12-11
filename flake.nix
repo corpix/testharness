@@ -21,12 +21,16 @@
           ;
         fs = lib.fileset;
 
-        # The system under test: the CLI and the module set. The e2e suite and
-        # the examples are consumers, not build inputs, so editing them never
-        # rebuilds the CLI.
+        # The system under test: the CLI, the module set, and the committed
+        # vendor tree. The e2e suite and the examples are consumers, not
+        # build inputs, so editing them never rebuilds the CLI.
         goSources = fs.difference
           (fs.fileFilter (
-            file: file.hasExt "go" || file.name == "go.mod" || file.name == "go.sum"
+            file:
+            file.hasExt "go"
+            || file.name == "go.mod"
+            || file.name == "go.sum"
+            || file.name == "modules.txt"
           ) ./.)
           (fs.unions [ ./test ./examples ]);
 
@@ -37,9 +41,8 @@
             root = ./.;
             fileset = goSources;
           };
-          # updated whenever go.mod or go.sum changes; a mismatching build
-          # reports the expected hash
-          vendorHash = "sha256-4yOI/g3P2CUR+wb+y7xtVPEwypG2m3PCSuYLF/QYMv8=";
+          # dependencies are vendored and committed: no module fetch
+          vendorHash = null;
           subPackages = [ "cmd/testharness" ];
           doCheck = false;
           meta.mainProgram = "testharness";

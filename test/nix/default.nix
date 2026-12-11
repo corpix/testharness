@@ -8,37 +8,38 @@
 let
   fs = lib.fileset;
 
-  # Go sources and module files only: edits to the nix files or the docs never
-  # rebuild the suite. The examples are consumer code, not suite inputs.
+  # Go sources, module files, and the committed vendor tree: edits to the
+  # nix files or the docs never rebuild the suite. The examples are consumer
+  # code, not suite inputs.
   e2eSrc = fs.toSource {
     inherit root;
     fileset = fs.difference
       (fs.fileFilter (
-        file: file.hasExt "go" || file.name == "go.mod" || file.name == "go.sum"
+        file:
+        file.hasExt "go"
+        || file.name == "go.mod"
+        || file.name == "go.sum"
+        || file.name == "modules.txt"
       ) root)
       (root + "/examples");
   };
 
   # The e2e suite: one binary, its feature-grouped test files compiled in.
-  # It shares the CLI derivation's module fetch, so the vendor hash is defined
-  # once; a dependency used only under the e2e tag needs proxyVendor = true on
-  # the CLI derivation.
-  e2eSuite = (
-    buildGoModule {
-      pname = "testharness-e2e";
-      version = testharness.version;
-      src = e2eSrc;
-      vendorHash = testharness.vendorHash;
-      buildTestBinaries = true;
-      tags = [ "e2e" ];
-      subPackages = [ "test/e2e" ];
-      postInstall = ''
-        mv "$out/bin/e2e.test" "$out/bin/testharness-e2e"
-      '';
-      meta.mainProgram = "testharness-e2e";
-    }
-  ).overrideAttrs {
-    goModules = testharness.goModules;
+  # It builds from the same committed vendor tree as the CLI, so the module
+  # set is defined once; its own Go sources plus the vendored dependencies
+  # are enough.
+  e2eSuite = buildGoModule {
+    pname = "testharness-e2e";
+    version = testharness.version;
+    src = e2eSrc;
+    vendorHash = null;
+    buildTestBinaries = true;
+    tags = [ "e2e" ];
+    subPackages = [ "test/e2e" ];
+    postInstall = ''
+      mv "$out/bin/e2e.test" "$out/bin/testharness-e2e"
+    '';
+    meta.mainProgram = "testharness-e2e";
   };
 in
 {

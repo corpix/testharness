@@ -71,7 +71,9 @@ import the standard library as `stderrors "errors"` alongside.
   nesting another `nix develop` command.
 - Keep `GOTOOLCHAIN` local to the devshell compiler and do not add a
   `toolchain` line to `go.mod`.
-- Add dependencies only when required by harness functionality. Do not run
+- Add dependencies only when required by harness functionality. Dependencies
+  are vendored: after changing `go.mod` (run `go mod tidy` only when
+  requested), run `go mod vendor` and commit `vendor/`. Do not run
   `go mod tidy` unless requested. Atlas's dependency forks (currently
   `github.com/vishvananda/netlink`) are intentional: keep their `replace`
   lines and document that downstream consumers must repeat them.
