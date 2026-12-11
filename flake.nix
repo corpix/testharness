@@ -36,7 +36,7 @@
               || file.name == "modules.txt"
             ) ./.)
             (./. + "/vendor"))
-          (fs.unions [ ./test ./examples ]);
+          (fs.unions [ ./test ./examples ./internal/test ]);
 
         testharness = buildGoModule {
           pname = "testharness";

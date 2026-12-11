@@ -1,0 +1,8 @@
+# The packaged binary defaults to a summary.
+harness 0 run passing.txtar
+stdout '\APASS passing\.txtar \([^\n]+\)\n\z'
+! stderr '(?s).'
+
+-- passing.txtar --
+echo 'hello, world'
+stdout '^hello, world$'

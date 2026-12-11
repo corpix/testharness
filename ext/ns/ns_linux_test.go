@@ -2,7 +2,7 @@
 
 // Linux integration tests: real namespace switching through the ns command,
 // against named namespaces the test provides itself. They run inside `just
-// check` via the user-namespace re-exec in internal/testns, and skip with an
+// check` via the user-namespace re-exec in internal/test/namespace, and skip with an
 // explicit reason where that is unavailable.
 package ns
 
@@ -21,12 +21,12 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/atlas/net"
-	"git.tatikoma.dev/corpix/testharness/internal/testns"
+	"git.tatikoma.dev/corpix/testharness/internal/test/namespace"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
 func TestMain(m *testing.M) {
-	testns.Main(m)
+	namespace.Main(m)
 }
 
 // namespaceID is the identity of the calling thread's network namespace, as in
@@ -98,8 +98,8 @@ func (ih *integrationHarness) run(program string) (string, error) {
 // observes the named namespace on one thread, and the script goroutine is back
 // in its original namespace afterwards.
 func TestNSRunsInsideAndRestores(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "example")
+	namespace.Require(t)
+	dir := namespace.Named(t, "example")
 	target := entryID(t, dir, "example")
 	before, thread := namespaceID(t), syscall.Gettid()
 
@@ -132,9 +132,9 @@ func TestNSRunsInsideAndRestores(t *testing.T) {
 // namespace, the outer body continues in the outer one, and the script leaves
 // both.
 func TestNSNested(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "outer")
-	testns.NamedIn(t, dir, "inner")
+	namespace.Require(t)
+	dir := namespace.Named(t, "outer")
+	namespace.NamedIn(t, dir, "inner")
 	outer, inner := entryID(t, dir, "outer"), entryID(t, dir, "inner")
 	before := namespaceID(t)
 
@@ -158,8 +158,8 @@ func TestNSNested(t *testing.T) {
 // namespace, foreground and in the background, including the block form where
 // the operation outlives the block.
 func TestNSExecInherits(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "example")
+	namespace.Require(t)
+	dir := namespace.Named(t, "example")
 	target := entryID(t, dir, "example")
 	// The child terminates on its own, so wait collects a successful exit.
 	child := "sh -c 'readlink /proc/self/ns/net; true'"
@@ -191,8 +191,8 @@ func TestNSExecInherits(t *testing.T) {
 // TestNSBackgroundBlockStatementRejected pins that a block cannot run in the
 // background: block execution is synchronous under its supervising handler.
 func TestNSBackgroundBlockStatementRejected(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "example")
+	namespace.Require(t)
+	dir := namespace.Named(t, "example")
 
 	ih := newIntegrationHarness(t, dir)
 	_, err := ih.run("ns example &worker do\nend\n")
@@ -205,8 +205,8 @@ func TestNSBackgroundBlockStatementRejected(t *testing.T) {
 // assertion failure, a terminal error and a panic all leave the script
 // goroutine in its original namespace with the outcome preserved.
 func TestNSFailureRestores(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "example")
+	namespace.Require(t)
+	dir := namespace.Named(t, "example")
 	before := namespaceID(t)
 
 	newH := func(t *testing.T) *integrationHarness {
@@ -268,8 +268,8 @@ func TestNSFailureRestores(t *testing.T) {
 // engine's composition primitives: derived contexts, explicit scopes and
 // output capture.
 func TestNSComposesWithEngineCapabilities(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "example")
+	namespace.Require(t)
+	dir := namespace.Named(t, "example")
 
 	newH := func(t *testing.T) *integrationHarness {
 		ih := newIntegrationHarness(t, dir)
@@ -368,8 +368,8 @@ func TestNSComposesWithEngineCapabilities(t *testing.T) {
 // creates its threads from a clean template thread, so no goroutine ever
 // observes the foreign namespace.
 func TestNSThreadPoolStaysClean(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "example")
+	namespace.Require(t)
+	dir := namespace.Named(t, "example")
 	before := namespaceID(t)
 
 	ih := newIntegrationHarness(t, dir)

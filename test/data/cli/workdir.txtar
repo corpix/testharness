@@ -1,0 +1,10 @@
+# The supplied working directory already contains the script's input.
+harness 0 run -C workdir read.txtar
+stdout '^PASS read\.txtar '
+! stderr '(?s).'
+exists workdir/data.txt
+
+-- workdir/data.txt --
+payload
+-- read.txtar --
+grep payload data.txt

@@ -1,0 +1,23 @@
+# The root and each standard subcommand provide discoverable help.
+harness 0 --help
+stdout 'testharness - run testscript programs'
+stdout 'run +execute a script'
+stdout 'config +inspect or validate configuration'
+! stderr '(?s).'
+
+harness 0 run --help
+stdout 'testharness run \[options\] SCRIPT'
+stdout ' +--work +'
+! stderr '(?s).'
+
+harness 0 config --help
+stdout 'defaults +print default configuration as YAML'
+stdout 'schema +print the configuration JSON Schema'
+! stderr '(?s).'
+
+# Help uses the application name even when the executable is renamed.
+symlink renamed -> $TESTHARNESS_BIN
+exec ./renamed --help
+stdout 'testharness - run testscript programs'
+! stdout 'renamed'
+! stderr '(?s).'

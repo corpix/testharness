@@ -1,6 +1,6 @@
 //go:build linux
 
-// Package testns runs test binaries and helpers inside disposable user and
+// Run test binaries and helpers inside disposable user and
 // network namespaces, so that namespace switching is exercised by `just check`
 // without elevated privileges.
 //
@@ -10,7 +10,7 @@
 // also switches the network namespace, that namespace is owned by the new user
 // namespace and can be re-entered. Where user namespaces are unavailable too,
 // the suite runs anyway and the namespace tests skip with the reason.
-package testns
+package namespace
 
 import (
 	"bufio"

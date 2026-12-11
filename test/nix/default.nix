@@ -8,7 +8,7 @@
 let
   fs = lib.fileset;
 
-  # Go sources, module files, and the committed vendor tree — included
+  # Go sources, VM fixtures, module files, and the committed vendor tree — included
   # wholesale, because vendored packages may embed non-Go assets: edits to
   # the nix files or the docs never rebuild the suite. The examples are
   # consumer code, not suite inputs.
@@ -23,14 +23,13 @@ let
           || file.name == "go.sum"
           || file.name == "modules.txt"
         ) root)
-        (root + "/vendor"))
+        (fs.unions [ (root + "/vendor") (root + "/test/data/e2e") ]))
       (root + "/examples");
   };
 
   # The e2e suite: one binary, its feature-grouped test files compiled in.
   # It builds from the same committed vendor tree as the CLI, so the module
-  # set is defined once; its own Go sources plus the vendored dependencies
-  # are enough.
+  # set is defined once. The Go test binary embeds the VM fixtures.
   e2eSuite = buildGoModule {
     pname = "testharness-e2e";
     version = testharness.version;

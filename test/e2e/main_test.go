@@ -12,11 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-
-	"git.tatikoma.dev/corpix/atlas/errors"
 )
 
 const (
@@ -66,42 +63,6 @@ func ip(t *testing.T) string {
 	return path
 }
 
-// run executes args with a time bound and returns the exit status and
-// streams. A run that outlives the bound is killed and reported with status
-// -1.
-func run(t *testing.T, bound time.Duration, args ...string) (int, string, string) {
-	t.Helper()
-	requireHarness(t)
-	cmd := exec.Command(args[0], args[1:]...)
-	stdout, stderr := &strings.Builder{}, &strings.Builder{}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	timer := time.NewTimer(bound)
-	defer timer.Stop()
-	select {
-	case err := <-done:
-		code := 0
-		if errors.As(err, new(*exec.ExitError)) {
-			code = func() int {
-				var ee *exec.ExitError
-				errors.As(err, &ee)
-				return ee.ExitCode()
-			}()
-		} else if err != nil {
-			t.Fatal(err)
-		}
-		return code, stdout.String(), stderr.String()
-	case <-timer.C:
-		cmd.Process.Kill()
-		<-done // one owner: the same Wait result is consumed, not re-waited
-		return -1, stdout.String(), stderr.String()
-	}
-}
-
 // start runs args without waiting and returns the process and the single
 // channel its exit is reported on. A test that never observes the exit leaves
 // the kill to the cleanup; the buffered channel absorbs the result either
@@ -147,16 +108,4 @@ func await(t *testing.T, bound time.Duration, probe func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("the condition did not hold in time")
-}
-
-// killAndWait stops a process and reports its exit status.
-func killAndWait(t *testing.T, cmd *exec.Cmd) int {
-	t.Helper()
-	_ = cmd.Process.Kill()
-	err := cmd.Wait()
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return ee.ExitCode()
-	}
-	return 0
 }

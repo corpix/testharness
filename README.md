@@ -25,10 +25,14 @@ testharness [-c PATH] run [-v | -q] [-C DIR] [--work] SCRIPT
 testharness [-c PATH] config {show|defaults|validate|schema}
 ```
 
-Use `--help` (`-h`) on any command. `-C` (`--workdir`) uses an existing
+Use `--help` (`-h`) on any CLI command. Inside a script, use `help` to list
+script commands and `help COMMAND` for one command's usage. Run the script
+with `-v` to see that output. `-C` (`--workdir`) uses an existing
 directory, which is never removed. Otherwise `run` creates a temporary
 directory and removes it after teardown. `--work` prints `WORK=…` on
-stderr and keeps the directory. The script's `$WORK` is its initial
+stderr and keeps the directory. If a background task outlives the shutdown
+bound, the CLI reports the retained work directory on stderr even without
+`--work`. The script's `$WORK` is its initial
 absolute working directory; `$TMPDIR` is unchanged.
 
 Default output is a timed `PASS` or `SKIP` on stdout. A script is skipped
@@ -43,7 +47,8 @@ terminal and respect nonempty `NO_COLOR`. Script output and assertions
 always use the original command bytes.
 
 Exit status is `0` for pass, skip or clean `stop`, `2` for invocation
-or configuration errors, and `1` for execution or teardown failure.
+or configuration errors, and `1` for execution or teardown failure. Argument
+usage errors include the affected command's help on stderr.
 An accepted SIGINT or SIGTERM cancels the run and yields `128+signal`;
 after default signal handling is restored, another signal terminates
 the process even if execution or teardown stalls.
@@ -162,7 +167,12 @@ overrides, and pass the result to `New(cfg)`. `New` never discovers
 configuration files. `app.RunScript` takes a caller-owned workdir and
 optional transcript writer. Independent runs can share a configured app
 with separate state, workdirs, and writers. Register extensions before
-execution; callers own the synchronization of shared resources.
+execution; callers own the synchronization of shared resources. Background
+tasks must honor their context and stop using resources on cancellation.
+If the error matches `testscript.ErrShutdownIncomplete`, operations can
+still be active and cleanup can be pending. Preserve the workdir and any
+other resources they may use. `RunScript` keeps the engine state private
+and provides no teardown retry.
 
 Configuration sections use plain, nonrecursive Go structs with explicit
 `yaml` names. Supported fields are strings, booleans, integers, finite
@@ -178,10 +188,23 @@ YAML keys, including across embeds, are rejected before decoding.
 Custom marshal/unmarshal hooks, inline maps, and interface fields are
 outside the supported contract.
 
-Use `default` tags for defaults, JSON literals for collection defaults,
-and schema tags such as `description`, `minLength`, and `minimum` for
-representable constraints. Validate those constraints and any
-cross-field rules in Go. See [examples/custom](examples/custom) for a
+Use plain text in string `default` tags and non-null JSON literals for other
+defaults, including numbers, booleans and collections. Omit the tag when
+there is no declared default. Declare defaults on the fields of an inline
+section. A JSON default for a collection or struct and individual defaults
+inside that same value cannot be combined. The CLI checks tagged literals against the Go
+field type and validates fresh defaults before applying any YAML file.
+Library callers using `Defaults` on their own types should verify those
+types as part of the distribution's configuration tests.
+
+JSON Schema describes the annotated shape in draft-07. Use schema tags such
+as `description`, `minLength`, `minimum`, and `maximum` to describe
+representable constraints, including bounds for narrow numeric fields.
+Go decoding enforces numeric ranges. Validate application rules, including
+cross-field rules, in Go. Use a non-byte element type such as `[]int` for
+a numeric sequence in the schema, since the reflector maps byte slices
+to strings. Each typed extension should test its defaults,
+effective YAML round-trip, validation, and schema together. See [examples/custom](examples/custom) for a
 working distribution.
 
 ## Development
@@ -195,6 +218,10 @@ just fmt
 `just check` exercises the namespace integration tests without elevated
 privileges: the suite re-executes itself inside disposable user and network
 namespaces, and skips with an explicit reason where the kernel refuses them.
+Built-binary CLI and VM scenario archives live under `test/data/cli`
+and `test/data/e2e`. The test-only `harness STATUS [ARG...]` command
+checks the tested binary's exit status and exposes both streams to script
+assertions.
 
 ## Dependencies
 

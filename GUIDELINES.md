@@ -45,7 +45,10 @@ import the standard library as `stderrors "errors"` alongside.
 - Custom distributions embed the standard `Config` into a typed YAML
   root. Keep YAML names, declarative defaults and schema annotations on
   those types. Validate defaults and effective settings before use;
-  configuration inspection does not initialize script extensions.
+  configuration inspection does not initialize script extensions. For each
+  typed extension section, test the same type through defaults, effective
+  YAML round-trip, validation, and generated schema. Include explicit
+  overrides and any numeric or collection limits the section declares.
 - Keep command output, captures and assertions independent of console
   presentation. Script outcomes and transcripts come from testscript.
   Configuration commands emit plain YAML or JSON to stdout.
@@ -54,10 +57,11 @@ import the standard library as `stderrors "errors"` alongside.
 
 - Exercise commands through the public API and script fixtures; keep tests
   deterministic and close every `testscript.State` after execution.
-- Scripts and fixtures use the `.txtar` extension; script execution stays
-  extension-agnostic.
+- Keep test fixtures under `test/data` and shared test helpers under
+  `internal/test`. Scripts and fixtures use the `.txtar` extension; script
+  execution stays extension-agnostic.
 - Namespace integration runs inside `just check` through the user-namespace
-  re-exec in `internal/testns`; it requires no elevated privileges and skips
+  re-exec in `internal/test/namespace`; it requires no elevated privileges and skips
   with an explicit reason where namespaces are unavailable. Privileged tests
   state their prerequisites and report when they cannot execute.
 - E2e tests live in `test/e2e`, grouped into files by the feature they test,

@@ -1,0 +1,57 @@
+# Default success is a plain summary on redirected stdout.
+env NO_COLOR=
+harness 0 run pass.txtar
+stdout '\APASS pass\.txtar \([^\n]+\)\n\z'
+! stdout '\x1b'
+! stderr '(?s).'
+
+# Verbose success includes the transcript.
+harness 0 run -v pass.txtar
+stdout '> echo \x27hello, world\x27'
+stdout '^PASS pass\.txtar '
+! stderr '(?s).'
+
+# Quiet success and skip are silent.
+harness 0 run -q pass.txtar
+! stdout '(?s).'
+! stderr '(?s).'
+
+harness 0 run skip.txtar
+stdout '\ASKIP skip\.txtar \([^\n]+\)\n\z'
+! stderr '(?s).'
+
+harness 0 run -q skip.txtar
+! stdout '(?s).'
+! stderr '(?s).'
+
+# Default and quiet failure put the failing section and summary on stderr.
+harness 1 run fail.txtar
+! stdout '(?s).'
+stderr '\[stderr\]\nrefused\n'
+stderr '^FAIL fail\.txtar '
+stderr 'exit status 7'
+! stderr '\x1b'
+
+harness 1 run -q fail.txtar
+! stdout '(?s).'
+stderr '\[stderr\]\nrefused\n'
+stderr '^FAIL fail\.txtar '
+stderr 'exit status 7'
+
+# Verbose failure streams the transcript and sends the summary to stderr.
+harness 1 run -v fail.txtar
+stdout '\[stderr\]\nrefused\n'
+! stdout '^FAIL '
+stderr '^FAIL fail\.txtar '
+stderr 'exit status 7'
+! stderr '\[stderr\]'
+
+-- pass.txtar --
+# hello
+echo 'hello, world'
+stdout '^hello, world$'
+-- skip.txtar --
+[GOOS:never-a-platform] echo unreachable
+-- fail.txtar --
+# fail
+exec sh -c 'echo refused >&2; exit 7'

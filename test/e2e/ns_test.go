@@ -6,17 +6,19 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/internal/test"
+	"git.tatikoma.dev/corpix/testharness/test/data/e2e"
 )
 
 // netns creates a named namespace with ip netns add, under a process-unique
@@ -33,7 +35,11 @@ func netns(t *testing.T, label string) (string, string) {
 		t.Skipf("ip netns add %s failed: %v: %s", name, err, message)
 	}
 	t.Cleanup(func() {
-		_, _, _ = run(t, time.Minute, ip(t), "netns", "del", name)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, ip(t), "netns", "del", name).CombinedOutput(); err != nil {
+			t.Errorf("ip netns del %s: %v: %s", name, err, out)
+		}
 	})
 	entry := filepath.Join("/run/netns", name)
 	// ip netns publishes a bind mount, which readlink rejects; the identity is
@@ -51,80 +57,37 @@ func netns(t *testing.T, label string) (string, string) {
 	return name, fmt.Sprintf("net:[%d]", stat.Ino)
 }
 
-// TestNSExecRunsInside pins that a command started through ns executes in the
-// named namespace: its identity matches the named entry.
 func TestNSExecRunsInside(t *testing.T) {
 	requireHarness(t)
 	name, id := netns(t, "exec")
-	path := writeScript(t, "ns "+name+" exec readlink /proc/self/ns/net\nstdout '^"+regexp.QuoteMeta(id)+"$'\n")
-	if code, stdout, stderr := run(t, time.Minute, harness, "run", path); code != 0 {
-		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	}
+	test.Run(t, e2edata.Files, "ns-entry.txtar", harness, "NS="+name, "NS_ID="+id)
 }
 
 func TestNSDirectoryFromConfig(t *testing.T) {
 	requireHarness(t)
 	name, id := netns(t, "configured")
-	dir := t.TempDir()
-	t.Chdir(dir)
-	if err := os.Mkdir("named", 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join("/run/netns", name), "named/configured"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("selected.yaml", []byte("ns:\n  directory: named\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	path := writeScript(t, "ns configured exec readlink /proc/self/ns/net\nstdout '^"+regexp.QuoteMeta(id)+"$'\n")
-	if code, stdout, stderr := run(t, time.Minute, harness, "-c", "selected.yaml", "run", "-C", t.TempDir(), path); code != 0 {
-		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	}
+	test.Run(t, e2edata.Files, "ns-config.txtar", harness,
+		"NS_ENTRY="+filepath.Join("/run/netns", name), "NS_ID="+id)
 }
 
-// TestNSBlockAndNested pins the block form and a nested transition: each
-// nested invocation observes its own namespace.
 func TestNSBlockAndNested(t *testing.T) {
 	requireHarness(t)
 	outerName, outer := netns(t, "outer")
 	innerName, inner := netns(t, "inner")
-	path := writeScript(t, "ns "+outerName+" do\n"+
-		"    exec readlink /proc/self/ns/net\n    stdout '^"+regexp.QuoteMeta(outer)+"$'\n"+
-		"    ns "+innerName+" exec readlink /proc/self/ns/net\n    stdout '^"+regexp.QuoteMeta(inner)+"$'\n"+
-		"end\n")
-	if code, stdout, stderr := run(t, time.Minute, harness, "run", "-v", path); code != 0 {
-		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	} else if !strings.Contains(stdout, "    > exec readlink /proc/self/ns/net\n") ||
-		!strings.Contains(stdout, "  > ns "+innerName+" exec readlink") {
-		t.Errorf("missing nested transcript:\n%s", stdout)
-	}
+	test.Run(t, e2edata.Files, "ns-nested.txtar", harness,
+		"OUTER="+outerName, "OUTER_ID="+outer, "INNER="+innerName, "INNER_ID="+inner)
 }
 
-// TestNSBackgroundCollection pins that a subprocess started in the background
-// inside the namespace is collected by wait, and that its output comes from
-// the namespace.
 func TestNSBackgroundCollection(t *testing.T) {
 	requireHarness(t)
 	name, id := netns(t, "background")
-	path := writeScript(t, "ns "+name+" exec sh -c 'sleep 0.2; readlink /proc/self/ns/net; true' &srv\nwait srv\nstdout '^"+regexp.QuoteMeta(id)+"$'\n")
-	if code, stdout, stderr := run(t, time.Minute, harness, "run", "-v", path); code != 0 {
-		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	} else if !strings.Contains(stdout, "[background srv started]") ||
-		!strings.Contains(stdout, "[background srv completed] pass") {
-		t.Errorf("missing background lifecycle in transcript:\n%s", stdout)
-	}
+	test.Run(t, e2edata.Files, "ns-background.txtar", harness, "NS="+name, "NS_ID="+id)
 }
 
-// TestNSMissingNamespaceIsOperationFailure pins the classification end to
-// end: a missing namespace is an operation failure a negated expectation
-// covers, and the script passes.
 func TestNSMissingNamespaceIsOperationFailure(t *testing.T) {
 	requireHarness(t)
 	netns(t, "present") // the directory exists; the missing name does not
-	path := writeScript(t, "! ns no-such-namespace-here exec true\n")
-	if code, stdout, _ := run(t, time.Minute, harness, "run", path); code != 0 {
-		t.Fatalf("exit status %d (stdout %q)", code, stdout)
-	}
+	test.Run(t, e2edata.Files, "ns-missing.txtar", harness)
 }
 
 // TestNSSignalCancellation drives SIGINT through the CLI while a command runs

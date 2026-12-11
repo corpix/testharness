@@ -1,0 +1,10 @@
+# A named wait collects the child even when it finishes immediately.
+harness 0 run -v namespace.txtar
+stdout '^  \[background srv started\]$'
+stdout '^\[background srv completed\] pass '
+! stderr '(?s).'
+
+-- namespace.txtar --
+ns $NS exec readlink /proc/self/ns/net &srv
+wait srv
+stdout ^$NS_ID$

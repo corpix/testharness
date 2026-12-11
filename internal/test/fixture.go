@@ -1,0 +1,95 @@
+// Package test provides fixture and namespace helpers for harness tests.
+package test
+
+import (
+	"context"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testscript"
+	"golang.org/x/tools/txtar"
+)
+
+// Run executes one archive against the selected binary.
+func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
+	t.Helper()
+	data, err := fs.ReadFile(fixtures, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err = filepath.Abs(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := testharness.Defaults[testharness.Config]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := testharness.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Engine().Register("harness", harnessCommand(binary)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	var log strings.Builder
+	result, err := app.RunScript(ctx, &testharness.Run{
+		Name: name, Script: txtar.Parse(data), Workdir: t.TempDir(), Log: &log,
+		Environ: append(append(os.Environ(), env...), "TMPDIR="+t.TempDir()),
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, &log)
+	}
+	if result.Skipped {
+		t.Fatalf("fixture executed no statements\n%s", &log)
+	}
+}
+
+func harnessCommand(binary string) testscript.Cmd {
+	return testscript.Command(testscript.CmdUsage{
+		Summary: "run the testharness binary with an expected exit status",
+		Args:    "STATUS [ARG...]",
+	}, func(inv *testscript.Invocation) (testscript.Task, error) {
+		if len(inv.Args) == 0 {
+			return nil, testscript.ErrUsage
+		}
+		want, err := strconv.Atoi(inv.Args[0])
+		if err != nil || want < 0 || want > 255 {
+			return nil, testscript.Usage(errors.Errorf("invalid exit status %q", inv.Args[0]))
+		}
+		args := []testscript.Arg{testscript.Literal(binary)}
+		for _, arg := range inv.Args[1:] {
+			args = append(args, testscript.Literal(arg))
+		}
+		result := inv.Invoke(testscript.Call{Name: "exec", Args: args, CaptureOutput: true})
+		got := 0
+		if result.Err != nil {
+			var exit *exec.ExitError
+			if !errors.As(result.Err, &exit) || exit.ExitCode() < 0 {
+				return nil, errors.Errorf("testharness execution: %w\nstdout: %q\nstderr: %q",
+					result.Err, result.Stdout, result.Stderr)
+			}
+			got = exit.ExitCode()
+		}
+		if err := inv.Context().Err(); err != nil {
+			return nil, errors.Errorf("testharness execution: %w\nstdout: %q\nstderr: %q",
+				err, result.Stdout, result.Stderr)
+		}
+		return func(context.Context) (string, string, error) {
+			if got != want {
+				return result.Stdout, result.Stderr, errors.Errorf("testharness exit status %d, want %d", got, want)
+			}
+			return result.Stdout, result.Stderr, nil
+		}, nil
+	})
+}

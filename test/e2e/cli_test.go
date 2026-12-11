@@ -14,41 +14,13 @@ import (
 	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/internal/test"
+	"git.tatikoma.dev/corpix/testharness/test/data/e2e"
 )
 
-// TestCLIPassFailStatuses pins the exit-status contract through the process
-// boundary: 0 for a passing script, 1 for a failing one, 2 for an invocation
-// error, and the stream separation around them.
-func TestCLIPassFailStatuses(t *testing.T) {
+func TestCLISmoke(t *testing.T) {
 	requireHarness(t)
-	passing := writeScript(t, "# pass\n\necho 'hello, world'\nstdout '^hello, world$'\n")
-	if code, stdout, stderr := run(t, time.Minute, harness, "run", passing); code != 0 {
-		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	} else if !strings.HasPrefix(stdout, "PASS ") || strings.Contains(stdout, "> echo") {
-		t.Errorf("stdout = %q; want only the passing summary", stdout)
-	} else if stderr != "" {
-		t.Errorf("stderr = %q; want it empty", stderr)
-	}
-
-	failing := writeScript(t, "# fail\n\nexec false\n")
-	code, stdout, stderr := run(t, time.Minute, harness, "run", failing)
-	if code != 1 {
-		t.Fatalf("exit status %d; want 1", code)
-	}
-	if stdout != "" || !strings.Contains(stderr, "> exec false") {
-		t.Errorf("stdout = %q, stderr = %q; want the failing section on stderr", stdout, stderr)
-	}
-	if !strings.Contains(stderr, filepath.Base(failing)) {
-		t.Errorf("stderr = %q; want the diagnostic", stderr)
-	}
-
-	code, _, stderr = run(t, time.Minute, harness, "run")
-	if code != 2 {
-		t.Fatalf("exit status %d; want 2", code)
-	}
-	if !strings.Contains(stderr, "exactly one SCRIPT") {
-		t.Errorf("stderr = %q; want the usage diagnostic", stderr)
-	}
+	test.Run(t, e2edata.Files, "cli.txtar", harness)
 }
 
 // TestCLISignalCancellation drives SIGINT through the process boundary while

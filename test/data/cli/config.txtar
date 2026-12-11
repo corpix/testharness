@@ -1,0 +1,45 @@
+# Without a file in the invocation directory, show uses defaults.
+env NO_COLOR=
+harness 0 config show
+stdout '\Ans:\n  directory: /run/netns\n\z'
+! stderr '(?s).'
+
+# Discovery uses the invocation directory and explicit selection takes precedence.
+cd configured
+harness 0 config show
+stdout '\Ans:\n  directory: discovered\n\z'
+! stderr '(?s).'
+harness 0 -c selected.yaml config show
+stdout '\Ans:\n  directory: selected\n\z'
+! stderr '(?s).'
+
+harness 0 -c selected.yaml config validate
+! stdout '(?s).'
+! stderr '(?s).'
+harness 2 -c invalid.yaml config validate
+! stdout '(?s).'
+stderr 'field unknown not found'
+harness 2 -c missing.yaml config show
+! stdout '(?s).'
+stderr 'missing\.yaml'
+
+# Defaults and schema ignore file selection and remain undecorated.
+harness 0 -c missing.yaml config defaults
+stdout '\Ans:\n  directory: /run/netns\n\z'
+! stderr '(?s).'
+harness 0 -c missing.yaml config schema
+stdout '\A\{\n +"\$schema": "http://json-schema.org/draft-07/schema#",'
+stdout '"default": "/run/netns"'
+stdout '\n\}\n\z'
+! stdout '\x1b'
+! stderr '(?s).'
+
+-- configured/testharness.yaml --
+ns:
+  directory: discovered
+-- configured/selected.yaml --
+ns:
+  directory: selected
+-- configured/invalid.yaml --
+ns:
+  unknown: true

@@ -2,7 +2,7 @@
 
 // Package testns is the non-Linux stub: there are no network namespaces to
 // enter, so the suite runs directly and namespace tests skip.
-package testns
+package namespace
 
 import (
 	"os"
