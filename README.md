@@ -10,9 +10,9 @@ public application and extension API, and the standard commands.
 
 ```sh
 go build ./cmd/testharness
-./testharness run testdata/hello.txtar
-./testharness run --help
 ./testharness --help
+./testharness run testdata/hello.txtar
+./testharness config defaults
 ```
 
 `run` executes one script: a txtar archive whose comment is the program and
@@ -20,18 +20,58 @@ whose files are fixtures extracted into the working directory. The format is
 the same regardless of the file's extension; `.txtar` is the canonical one.
 
 ```sh
-testharness run [-v] [-C dir] [-work] [-netns-dir dir] script
+testharness [-c PATH] run [-v | -q] [-C DIR] [--work] SCRIPT
+testharness [-c PATH] config {show|defaults|validate|schema}
 ```
 
-Streams are separated: transcripts go to stdout, diagnostics to stderr. A
-passing script prints only its section headers (`#` lines) unless `-v` asks
-for the transcript; a script without sections prints everything. A bare
-invocation shows the help. Exit status is `0` when the script passes (a clean
-`stop` included), `2` when the invocation is wrong and nothing executed,
-`128` plus the signal number when SIGINT or SIGTERM interrupts the run, and
-`1` for every other failure — script failures, panics, and failed teardown
-included. The first signal cancels the run; a second signal kills the
-process.
+Use `--help` (`-h`) on any command. `-C` (`--workdir`) uses an existing
+directory, which is never removed. Otherwise `run` creates a temporary
+directory and removes it after teardown. `--work` prints `WORK=…` on
+stderr and keeps the directory. The script's `$WORK` is its initial
+absolute working directory; `$TMPDIR` is unchanged.
+
+Default output is a timed `PASS` or `SKIP` on stdout. A script is skipped
+when all its top-level statements are guarded by unmet conditions; an
+empty script passes. Failures print the failing section and positioned
+diagnostic on stderr. `-v` (`--verbose`) streams the transcript on stdout
+while the script runs, including nested commands and background starts
+and collections. `-q` (`--quiet`) suppresses successful and skipped
+output while keeping failures and `--work` diagnostics. The two flags
+are mutually exclusive. Status labels use color only on the destination
+terminal and respect nonempty `NO_COLOR`. Script output and assertions
+always use the original command bytes.
+
+Exit status is `0` for pass, skip or clean `stop`, `2` for invocation
+or configuration errors, and `1` for execution or teardown failure.
+An accepted SIGINT or SIGTERM cancels the run and yields `128+signal`;
+after default signal handling is restored, another signal terminates
+the process even if execution or teardown stalls.
+
+## Configuration
+
+The CLI works without a configuration file. It looks for
+`testharness.yaml` in the invocation directory. `--config PATH` (`-c`)
+selects one explicit file instead; an explicit file must exist. Resolution
+happens before any script workdir setup. There is no parent-directory
+search, environment override, or merging of configuration files.
+
+```yaml
+ns:
+  directory: /run/netns
+```
+
+- `config show` prints effective YAML.
+- `config defaults` prints the distribution's defaults without reading a
+  file. Use `testharness config defaults > testharness.yaml` to start one.
+- `config validate` checks the selected configuration and is silent on
+  success.
+- `config schema` prints JSON Schema for the distribution without reading
+  a file.
+
+The loader accepts one YAML mapping. Blank files use defaults. Unknown
+or duplicate keys, aliases, and YAML merge keys are errors. A supplied
+collection replaces its default, so `[]` and `{}` clear a defaulted
+list or map. Explicit `false`, `0`, and `""` are preserved.
 
 ## Scripts
 
@@ -51,8 +91,8 @@ stdout '^hello, world$'
 ## The ns command
 
 `ns` runs a command or a block inside an existing, named Linux network
-namespace, resolved below the namespace directory (`/run/netns` by default,
-`-netns-dir` or `NetNSDir` to change):
+namespace, resolved below `ns.directory` (default `/run/netns`). A
+relative directory is resolved from the invocation directory:
 
 ```
 ns example exec ip addr show
@@ -64,9 +104,13 @@ end
 ```
 
 The nested invocation runs on the calling goroutine with its thread locked, so
-commands, foreground tasks, block bodies and scope cleanups all execute inside
-the namespace on one operating thread. The original namespace is restored on
-return, failure, cancellation, and panic; a restoration failure is terminal.
+commands, foreground tasks, block bodies and cleanups disposed within the
+invocation execute there on one operating thread. The previous namespace
+is restored on return, failure, cancellation and panic. If restoration
+fails, the guard prints a fatal diagnostic to process stderr and exits
+with status 1 before any outer handler or cleanup can run. This applies
+to embedded use too; a host needing isolation should run namespace
+scripts in a subprocess. Deferred cleanup and workdir removal may be lost.
 Background statements bind their initiation: a subprocess started by `exec`
 inherits the namespace, while a task that runs in its own goroutine does not
 and must capture and enter the namespace itself. See the
@@ -74,33 +118,57 @@ and must capture and enter the namespace itself. See the
 
 ## Building a distribution
 
-The standard CLI is a thin main over the public application, and a custom
-distribution is built the same way: register script commands, conditions and
-CLI subcommands, then hand the process over.
+The standard executable calls
+`testharness.NewCLI(testharness.CLIOptions[testharness.Config]{}).Main()`.
+A custom distribution composes a typed config and adds script commands,
+conditions and CLI subcommand factories:
 
 ```go
 package main
 
-import (
-	"example.org/custom/extensions"
-
-	"git.tatikoma.dev/corpix/testharness"
-)
+type Config struct {
+	testharness.Config `yaml:",inline"`
+	Reverse reverse.Config `yaml:"reverse"`
+}
 
 func main() {
-	app := testharness.New()
-
-	app.RegisterCommands(extensions.Commands())
-	app.RegisterSubcommands(extensions.Subcommands())
-
-	app.Main()
+	testharness.NewCLI(testharness.CLIOptions[Config]{
+		Validate: func(cfg *Config) error { return cfg.Reverse.Validate() },
+		Configure: func(app *testharness.App, cfg *Config) error {
+			return app.Engine().Register("reverse", reverse.Command(cfg.Reverse))
+		},
+		Subcommands: []func() *testharness.Subcommand{hello},
+	}).Main()
 }
 ```
 
-Script commands are plain engine commands; CLI subcommands are urfave/cli
-commands. The engine is reachable through `app.Engine()`, and scripts can be
-executed without a process around them through `app.RunScript`. See
-[examples/custom](examples/custom) for a working distribution.
+CLI actions can retrieve their configured app with `AppFromContext`.
+Script commands use the aliased testscript contracts in `testharness`
+and register through `app.Engine()`. CLI subcommands are urfave/cli
+commands; each factory returns a fresh command tree. For embedding
+without a CLI, start with `Defaults[testharness.Config]()`, set any
+overrides, and pass the result to `New(cfg)`. `New` never discovers
+configuration files. `app.RunScript` takes a caller-owned workdir and
+optional transcript writer. Independent runs can share a configured app
+with separate state, workdirs, and writers. Register extensions before
+execution; callers own the synchronization of shared resources.
+
+Configuration sections use plain, nonrecursive Go structs with explicit
+`yaml` names. Supported fields are strings, booleans, integers, finite
+numbers, structs, slices, string-keyed typed maps, and optional pointers
+to supported types. Only optional pointers accept `null`; nil slices and
+maps serialize as empty collections. Use a pointer if absent and empty
+must differ. Do not put `omitempty` on configuration fields: zeros and
+cleared optional values need to be written for round-tripping. Inline
+only the anonymous embedded standard config or similar structs. Custom
+marshal/unmarshal hooks, inline maps, and interface fields are outside
+the supported contract.
+
+Use `default` tags for defaults, JSON literals for collection defaults,
+and schema tags such as `description`, `minLength`, and `minimum` for
+representable constraints. Validate those constraints and any
+cross-field rules in Go. See [examples/custom](examples/custom) for a
+working distribution.
 
 ## Development
 
@@ -125,4 +193,7 @@ Dependencies are added only when harness functionality requires them:
   consumers: every module that imports testharness repeats
   `replace github.com/vishvananda/netlink => git.tatikoma.dev/corpix/netlink ...`.
 - `github.com/urfave/cli/v3` — the CLI layer.
+- `go.yaml.in/yaml/v3`, `github.com/creasty/defaults`,
+  `github.com/swaggest/jsonschema-go` — typed configuration and schema.
+- `github.com/fatih/color`, `github.com/mattn/go-isatty` — terminal labels.
 - `golang.org/x/tools` — txtar, the script container format.

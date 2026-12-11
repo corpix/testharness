@@ -25,21 +25,24 @@ import the standard library as `stderrors "errors"` alongside.
 
 ## Extensions
 
-- Standard script commands live in `ext/<name>`, one package per extension,
-  each exposing its registration in one function — `Commands(...)` and, when
-  it has conditions, `Conds(...)` — so the standard toolbox is a table in
-  `app.go` that `New` walks in a single loop. Domain-specific behavior stays
-  out of the standard distribution and out of that table.
+- Standard script commands live in `ext/<name>`, one package per extension.
+  Keep an extension's typed configuration and validation in its own
+  package. The standard toolbox is installed in `New`; domain-specific
+  commands and settings belong to custom distributions.
 - The engine's command contract is the default extension mechanism: a script
   command is a plain `testscript.Cmd`, written against the aliased contracts
   in the root package or against the engine directly.
-- CLI subcommands and script commands are different surfaces and are never
-  conflated: subcommands are urfave/cli commands registered with
-  `RegisterSubcommands`; script commands are engine commands registered with
-  `RegisterCommands` or `RegisterConds`.
-- Registration is configuration: it happens before the first execution and
-  must not be repeated per run. Per-run knobs are application fields read at
-  run time, like `NetNSDir`.
+- Supply fresh urfave/cli subcommands through `CLIOptions.Subcommands`.
+  Register script commands and conditions through `App.Engine()` before
+  running scripts. Copy the settings retained by an extension if the
+  caller may mutate them. Per-run settings belong to `Run`.
+- Custom distributions embed the standard `Config` into a typed YAML
+  root. Keep YAML names, declarative defaults and schema annotations on
+  those types. Validate defaults and effective settings before use;
+  configuration inspection does not initialize script extensions.
+- Keep command output, captures and assertions independent of console
+  presentation. Script outcomes and transcripts come from testscript.
+  Configuration commands emit plain YAML or JSON to stdout.
 
 ## Tests
 
