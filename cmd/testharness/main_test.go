@@ -6,7 +6,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -53,28 +52,6 @@ func TestBinaryFixtures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test.Run(t, fixtures, name, bin)
 		})
-	}
-}
-
-// TestBinaryHelpKeepsName pins that the CLI presents itself as testharness
-// even when the executable is renamed: the application name is configuration,
-// not argv[0].
-func TestBinaryHelpKeepsName(t *testing.T) {
-	renamed := filepath.Join(t.TempDir(), "renamed")
-	if err := os.Symlink(bin, renamed); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(renamed, "--help")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("--help: %v (stderr %q)", err, &stderr)
-	}
-	if !strings.Contains(stdout.String(), "testharness - run testscript programs") {
-		t.Errorf("--help stdout = %q; want the application name", &stdout)
-	}
-	if strings.Contains(stdout.String(), "renamed") {
-		t.Errorf("--help stdout = %q; want no trace of the executable name", &stdout)
 	}
 }
 

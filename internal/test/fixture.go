@@ -3,6 +3,7 @@ package test
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -44,6 +45,9 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	if err := engine.Register("self", selfCommand(binary)); err != nil {
 		t.Fatal(err)
 	}
+	if err := engine.Register("binary", binaryCommand(binary)); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	var log strings.Builder
@@ -57,6 +61,42 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	if result.Skipped {
 		t.Fatalf("fixture executed no statements\n%s", &log)
 	}
+}
+
+// binaryCommand materializes the binary under test as a file in the working
+// directory, so fixtures can use it as data — rename it through a symlink,
+// compare it, execute it directly.
+func binaryCommand(binary string) testscript.Cmd {
+	return testscript.Command(testscript.CmdUsage{
+		Summary: "copy the testharness binary under test into the working directory",
+		Args:    "[NAME]",
+	}, func(inv *testscript.Invocation) (testscript.Task, error) {
+		name := "testharness"
+		switch len(inv.Args) {
+		case 0:
+		case 1:
+			name = inv.Args[0]
+		default:
+			return nil, testscript.ErrUsage
+		}
+		src, err := os.Open(binary)
+		if err != nil {
+			return nil, errors.Errorf("open binary: %w", err)
+		}
+		defer src.Close()
+		dst, err := os.OpenFile(filepath.Join(inv.State.Getwd(), name), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
+		if err != nil {
+			return nil, errors.Errorf("create %s: %w", name, err)
+		}
+		if _, err := io.Copy(dst, src); err != nil {
+			dst.Close()
+			return nil, errors.Errorf("copy binary: %w", err)
+		}
+		if err := dst.Close(); err != nil {
+			return nil, errors.Errorf("close %s: %w", name, err)
+		}
+		return nil, nil
+	})
 }
 
 // selfCommand runs the testharness binary under test: it delegates child
