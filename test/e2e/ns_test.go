@@ -36,7 +36,14 @@ func netns(t *testing.T, label string) (string, string) {
 		_, _, _ = run(t, time.Minute, ip(t), "netns", "del", name)
 	})
 	entry := filepath.Join("/run/netns", name)
-	id, err := os.Readlink(entry)
+	// ip netns publishes a bind mount, not a symlink: resolve the identity
+	// through an open descriptor.
+	f, err := os.Open(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	id, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
 	if err != nil {
 		t.Fatal(err)
 	}
