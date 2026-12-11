@@ -25,12 +25,13 @@ testharness run [-v] [-C dir] [-work] [-netns-dir dir] script
 
 Streams are separated: transcripts go to stdout, diagnostics to stderr. A
 passing script prints only its section headers (`#` lines) unless `-v` asks
-for the transcript; a script without sections prints everything. Exit status is
-`0` when the script passes (a clean `stop` included), `2` when the invocation
-is wrong and nothing executed, `128` plus the signal number when SIGINT or
-SIGTERM interrupts the run, and `1` for every other failure — script
-failures, panics, and failed teardown included. The first signal cancels the
-run; a second signal kills the process.
+for the transcript; a script without sections prints everything. A bare
+invocation shows the help. Exit status is `0` when the script passes (a clean
+`stop` included), `2` when the invocation is wrong and nothing executed,
+`128` plus the signal number when SIGINT or SIGTERM interrupts the run, and
+`1` for every other failure — script failures, panics, and failed teardown
+included. The first signal cancels the run; a second signal kills the
+process.
 
 ## Scripts
 

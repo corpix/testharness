@@ -145,7 +145,7 @@ func New() *App {
 		engine:   testscript.NewEngine(),
 	}
 	a.Cli = &Subcommand{
-		Usage:        "run testscript programs extended for infrastructure testing",
+		Usage:        "run testscript programs",
 		Commands:     []*Subcommand{a.runCommand()},
 		Action:       a.rootAction,
 		OnUsageError: onUsageError,

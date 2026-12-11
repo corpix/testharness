@@ -24,7 +24,19 @@ func inProcess(t *testing.T, app *testharness.App, args ...string) (stdout, stde
 func TestRunHelp(t *testing.T) {
 	app := testharness.New()
 
-	stdout, stderr, err := inProcess(t, app, "--help")
+	// A bare invocation shows the help and passes.
+	stdout, stderr, err := inProcess(t, app)
+	if err != nil {
+		t.Fatalf("bare invocation: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "run") {
+		t.Errorf("stdout = %q; want the command list", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q; want it empty", stderr.String())
+	}
+
+	stdout, stderr, err = inProcess(t, app, "--help")
 	if err != nil {
 		t.Fatalf("--help: %v", err)
 	}
@@ -52,7 +64,6 @@ func TestRunUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no command", nil, "no command given"},
 		{"unknown command", []string{"bogus"}, `unknown command "bogus"`},
 		{"run without a script", []string{"run"}, "exactly one script"},
 		{"run with two scripts", []string{"run", "a", "b"}, "exactly one script"},

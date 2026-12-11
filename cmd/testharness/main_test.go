@@ -110,17 +110,13 @@ func TestBinaryUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "no command given"},
 		{[]string{"bogus"}, `unknown command "bogus"`},
 		{[]string{"run"}, "exactly one script"},
 		{[]string{"run", filepath.Join(t.TempDir(), "missing.txtar")}, "no such file"},
 	} {
-		code, stdout, stderr := run(t, 30*time.Second, tc.args...)
+		code, _, stderr := run(t, 30*time.Second, tc.args...)
 		if code != 2 {
 			t.Errorf("%v: exit status %d; want 2", tc.args, code)
-		}
-		if strings.Contains(stdout, "USAGE") && tc.args == nil {
-			t.Errorf("%v: stdout = %q; want no help dump for a bare invocation", tc.args, stdout)
 		}
 		if !strings.Contains(stderr, "testharness:") || !strings.Contains(stderr, tc.want) {
 			t.Errorf("%v: stderr = %q; want the diagnostic %q", tc.args, stderr, tc.want)

@@ -129,13 +129,13 @@ func (a *App) status(err error, sig os.Signal) int {
 	return StatusFailure
 }
 
-// rootAction runs when no subcommand matched: a bare invocation and an unknown
-// command are both invocation errors.
+// rootAction runs when no subcommand matched: a bare invocation shows the
+// help, an unknown command is an invocation error.
 func (a *App) rootAction(ctx context.Context, cmd *Subcommand) error {
 	if args := cmd.Args(); args.Present() {
 		return Exit(errors.Errorf("unknown command %q", args.First()), StatusUsage)
 	}
-	return Exit(errors.New("no command given"), StatusUsage)
+	return cli.ShowRootCommandHelp(cmd)
 }
 
 // onUsageError reports flag mistakes with urfave's default wording and the
