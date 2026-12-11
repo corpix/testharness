@@ -1,0 +1,4 @@
+# hello world: the smallest useful script
+
+echo 'hello, world'
+stdout '^hello, world$'
