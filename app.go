@@ -34,10 +34,8 @@ func New(cfg Config) (*App, error) {
 		return nil, errors.Errorf("ns.directory: %w", err)
 	}
 	engine := testscript.NewEngine()
-	for name, cmd := range ns.Commands(dir) {
-		if err := engine.Register(name, cmd); err != nil {
-			return nil, errors.Errorf("register %s: %w", name, err)
-		}
+	if err := engine.Register("ns", ns.Command(dir)); err != nil {
+		return nil, errors.Errorf("register ns: %w", err)
 	}
 	return &App{engine: engine}, nil
 }

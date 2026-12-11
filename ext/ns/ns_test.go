@@ -286,13 +286,6 @@ func TestCommandStopPropagates(t *testing.T) {
 	}
 }
 
-func TestCommands(t *testing.T) {
-	commands := Commands(testDir)
-	if len(commands) != 1 || commands["ns"] == nil {
-		t.Fatalf("Commands() = %v; want one ns command", commands)
-	}
-}
-
 func TestProbeIsolation(t *testing.T) {
 	s := &stubEnter{rec: &recorder{}}
 	h := newHarness(t, testDir, s.rec, s.enter)

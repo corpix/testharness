@@ -47,11 +47,6 @@ func (e enterError) Unwrap() error { return e.err }
 // every path. Entry failures return enterError; fn's error is unchanged.
 type enterFunc func(dir, name string, fn func() error) error
 
-// Commands returns the ns script commands resolving names below dir.
-func Commands(dir string) map[string]testscript.Cmd {
-	return map[string]testscript.Cmd{"ns": Command(dir)}
-}
-
 // Command returns the ns script command: it resolves the name below dir,
 // enters it on the calling goroutine, and invokes the nested
 // command or block there.
