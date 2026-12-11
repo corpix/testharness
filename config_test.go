@@ -193,9 +193,37 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 		testharness.Config `yaml:",inline"`
 		Value              string `yaml:"value,omitempty"`
 	}
+	type omittedFlow struct {
+		testharness.Config `yaml:",inline"`
+		Value              string `yaml:"value,omitempty,flow"`
+	}
 	type inlined struct {
 		testharness.Config `yaml:",inline"`
 		Items              []string `yaml:"items,inline"`
+	}
+	type inner struct {
+		Leaf string `yaml:"leaf"`
+	}
+	type hidden struct {
+		Leaf string `yaml:"leaf"`
+	}
+	type untaggedEmbed struct {
+		testharness.Config `yaml:",inline"`
+		inner
+	}
+	type hiddenEmbed struct {
+		testharness.Config `yaml:",inline"`
+		hidden             `yaml:",inline"`
+	}
+	type namedEmbed struct {
+		testharness.Config `yaml:",inline"`
+		inner              `yaml:"sub,inline"`
+	}
+	type duplicateKey struct {
+		testharness.Config `yaml:",inline"`
+		NS                 struct {
+			Directory string `yaml:"directory"`
+		} `yaml:"ns"`
 	}
 	for _, tt := range []struct {
 		name, want string
@@ -203,12 +231,84 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 	}{
 		{"untagged", "needs an explicit yaml name", func() error { return shapeProbe[untagged](t) }},
 		{"omitted", "must not use omitempty", func() error { return shapeProbe[omitted](t) }},
-		{"inlined", "inline requires a struct", func() error { return shapeProbe[inlined](t) }},
+		{"omitted in flow position", "must not use omitempty", func() error { return shapeProbe[omittedFlow](t) }},
+		{"inlined", "inline requires an embedded struct", func() error { return shapeProbe[inlined](t) }},
+		{"untagged embed", `explicit yaml:",inline" tag`, func() error { return shapeProbe[untaggedEmbed](t) }},
+		{"hidden embed", "must be exported types", func() error { return shapeProbe[hiddenEmbed](t) }},
+		{"named embed", "cannot carry a YAML name", func() error { return shapeProbe[namedEmbed](t) }},
+		{"duplicate key", `both decode as "ns"`, func() error { return shapeProbe[duplicateKey](t) }},
 	} {
 		if err := tt.call(); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: error = %v; want %q", tt.name, err, tt.want)
 		}
 	}
+}
+
+func shapeProbePointer[C interface{ StandardConfig() testharness.Config }](t *testing.T) error {
+	t.Helper()
+	app := testharness.NewCLI(testharness.CLIOptions[C]{Stdout: new(bytes.Buffer), Stderr: new(bytes.Buffer)})
+	return app.Run(context.Background(), nil)
+}
+
+func TestConfigShapeRejectsNonStructTypes(t *testing.T) {
+	if err := shapeProbePointer[*testharness.Config](t); err == nil ||
+		!strings.Contains(err.Error(), "must be a struct type") {
+		t.Errorf("pointer configuration: error = %v", err)
+	}
+	type constrained interface{ StandardConfig() testharness.Config }
+	if err := shapeProbePointer[constrained](t); err == nil ||
+		!strings.Contains(err.Error(), "must be a struct type") {
+		t.Errorf("interface configuration: error = %v", err)
+	}
+}
+
+// EmbeddedSection is an exported section for shape and round-trip tests.
+type EmbeddedSection struct {
+	Secret string  `yaml:"secret" default:"hush"`
+	Scale  float32 `yaml:"scale" default:"1"`
+	Ratio  float64 `yaml:"ratio" default:"0.5"`
+	Hook   func()  `yaml:"-"`
+}
+
+func TestConfigShapeAcceptsContractFields(t *testing.T) {
+	type distribution struct {
+		testharness.Config `yaml:",inline"`
+		EmbeddedSection    `yaml:",inline"`
+	}
+	var out, diagnostics bytes.Buffer
+	app := testharness.NewCLI(testharness.CLIOptions[distribution]{
+		Stdout: &out, Stderr: &diagnostics,
+	})
+	defaults := func() string {
+		t.Helper()
+		out.Reset()
+		if err := app.Run(context.Background(), []string{"config", "defaults"}); err != nil {
+			t.Fatalf("config defaults: %v (stderr %q)", err, &diagnostics)
+		}
+		return out.String()
+	}
+	text := defaults()
+	for _, want := range []string{"secret: hush", "scale: 1", "ratio: 0.5"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("defaults missing %q:\n%s", want, text)
+		}
+	}
+	// The embedded section round-trips and rejects a null.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "override.yaml")
+	write(t, path, text)
+	if err := app.Run(context.Background(), []string{"-c", path, "config", "validate"}); err != nil {
+		t.Fatalf("round trip: %v", err)
+	}
+	out.Reset()
+	write(t, path, "secret: null\n")
+	err := app.Run(context.Background(), []string{"-c", path, "config", "show"})
+	requireConfigError(t, &out, err, "optional pointer")
+	// A float32 out of range is rejected instead of becoming infinity.
+	out.Reset()
+	write(t, path, "scale: 1e40\n")
+	err = app.Run(context.Background(), []string{"-c", path, "config", "show"})
+	requireConfigError(t, &out, err, "expected float32")
 }
 
 func write(t *testing.T, path, data string) {

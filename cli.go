@@ -135,8 +135,11 @@ func AppFromContext(ctx context.Context) (*App, bool) {
 }
 
 func cliRoot[C interface{ StandardConfig() Config }](opts CLIOptions[C]) (*Subcommand, error) {
-	var shape C
-	if err := validateConfigShape(reflect.TypeOf(shape), "", 0); err != nil {
+	shape := reflect.TypeFor[C]()
+	if shape.Kind() != reflect.Struct {
+		return nil, errors.New("the distribution configuration must be a struct type")
+	}
+	if err := validateConfigShape(shape, "", 0); err != nil {
 		return nil, err
 	}
 	resolve := func(cmd *Subcommand, useFile bool) (C, error) {

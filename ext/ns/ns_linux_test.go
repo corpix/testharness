@@ -400,10 +400,11 @@ wait
 	}
 }
 
-// TestNSRestoreFailureIsTerminal pins the unrecoverable path with a fault
-// injected into setns: the script fails terminally and teardown still joins
-// its operations. The runner goroutine keeps the contaminated thread locked,
-// so this test restores it manually and must stay last in the file.
+// TestNSRestoreFailureIsTerminal pins the fail-stop policy in a subprocess
+// with a fault injected into setns: restoration failure exits status 1 after
+// one diagnostic, and no outer handler continuation, defer, scope cleanup,
+// or root cleanup runs on the contaminated thread. The subprocess runs for
+// both a failing body and a panicking body.
 func TestNSRestoreFailureIsTerminal(t *testing.T) {
 	const child = "TESTHARNESS_NS_RESTORE_CHILD"
 	if mode := os.Getenv(child); mode != "" {

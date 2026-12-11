@@ -146,7 +146,7 @@ func prepareYAML(node *yaml.Node, value reflect.Value) error {
 		case reflect.Float32, reflect.Float64:
 			var n float64
 			valid = (tag == "!!int" || tag == "!!float") && node.Decode(&n) == nil &&
-				!math.IsInf(n, 0) && !math.IsNaN(n)
+				!math.IsInf(n, 0) && !math.IsNaN(n) && !value.OverflowFloat(n)
 		}
 		if !valid {
 			return errors.Errorf("line %d: expected %s, got %s", node.Line, value.Kind(), tag)
@@ -158,31 +158,69 @@ func prepareYAML(node *yaml.Node, value reflect.Value) error {
 func yamlField(value reflect.Value, name string) reflect.Value {
 	for i := range value.NumField() {
 		field := value.Type().Field(i)
-		if !field.IsExported() {
+		key, opts := yamlTagOptions(field)
+		if key == "-" {
 			continue
 		}
-		tag, opts, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-		inline := opts == "inline"
-		if inline && field.Type.Kind() == reflect.Struct {
+		// yaml/v3 skips unexported non-anonymous fields, inlines embedded
+		// structs carrying the explicit inline option, and can still set the
+		// exported fields of unexported embedded types through reflection.
+		if !field.Anonymous && !field.IsExported() {
+			continue
+		}
+		if field.Anonymous && hasOption(opts, "inline") {
 			if nested := yamlField(value.Field(i), name); nested.IsValid() {
 				return nested
 			}
-		} else if tag != "-" && tag == name {
+			continue
+		}
+		if key == name {
 			return value.Field(i)
 		}
 	}
 	return reflect.Value{}
 }
 
+// yamlTagOptions splits a yaml tag into its name and options, so that options
+// in any position are honored and multi-option tags cannot bypass a check.
+func yamlTagOptions(field reflect.StructField) (name string, opts []string) {
+	name, rest, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+	if rest != "" {
+		opts = strings.Split(rest, ",")
+	}
+	return name, opts
+}
+
+func hasOption(opts []string, want string) bool {
+	for _, opt := range opts {
+		if opt == want {
+			return true
+		}
+	}
+	return false
+}
+
 // validateConfigShape enforces the documented configuration contract on a
-// distribution's type before any file is decoded: every exported field needs
-// an explicit yaml name (or a struct inline), omitempty is rejected because a
-// zero override must survive a show/reload round trip, and only the supported
-// kinds appear. The strict decoder's behavior would otherwise silently bypass
-// the adapter for untagged fields.
+// distribution's type before any file is decoded. The contract: every
+// non-excluded field has an explicit yaml name, embedded structs carry the
+// explicit inline option, omitempty is rejected because a zero override has
+// to survive a show/reload round trip, and only supported kinds appear. The
+// walk also flattens the YAML keys of every struct level, so duplicate keys
+// across inline embeds are rejected here instead of panicking inside the
+// YAML decoder.
 func validateConfigShape(t reflect.Type, path string, depth int) error {
+	if _, err := configKeys(t, map[string]string{}, path, depth); err != nil {
+		return err
+	}
+	return nil
+}
+
+// configKeys walks one configuration type, collecting the YAML keys its
+// struct level decodes. Nested structs, slices, and maps get their own key
+// namespaces; inline embeds share the enclosing struct's.
+func configKeys(t reflect.Type, keys map[string]string, path string, depth int) (map[string]string, error) {
 	if depth > 16 {
-		return errors.Errorf("configuration type %s nests too deeply or is recursive", path)
+		return nil, errors.Errorf("configuration type %s nests too deeply or is recursive", path)
 	}
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -191,46 +229,75 @@ func validateConfigShape(t reflect.Type, path string, depth int) error {
 	case reflect.Struct:
 		for i := range t.NumField() {
 			field := t.Field(i)
-			if !field.IsExported() {
-				continue
-			}
-			name, opts, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+			name, opts := yamlTagOptions(field)
 			at := field.Name
 			if path != "" {
 				at = path + "." + at
 			}
-			if opts == "omitempty" {
-				return errors.Errorf("configuration field %s must not use omitempty: zero values have to round-trip", at)
+			if hasOption(opts, "omitempty") {
+				return nil, errors.Errorf("configuration field %s must not use omitempty: zero values have to round-trip", at)
 			}
-			inline := opts == "inline"
-			switch {
-			case name == "-":
-			case inline:
-				if kind := field.Type; kind.Kind() != reflect.Struct {
-					return errors.Errorf("configuration field %s: inline requires a struct", at)
+			if name == "-" {
+				continue
+			}
+			if !field.Anonymous && !field.IsExported() {
+				continue
+			}
+			if field.Anonymous {
+				if name != "" {
+					return nil, errors.Errorf("configuration field %s: embedded structs are inlined and cannot carry a YAML name", at)
 				}
-			case name == "":
-				return errors.Errorf("configuration field %s needs an explicit yaml name", at)
+				if !hasOption(opts, "inline") {
+					// Without the explicit option the decoder keys the embed
+					// by its type name while the schema flattens it.
+					return nil, errors.Errorf("configuration field %s: embedded structs need an explicit yaml:\",inline\" tag", at)
+				}
+				if field.Type.Kind() != reflect.Struct {
+					return nil, errors.Errorf("configuration field %s: inline requires an embedded struct", at)
+				}
+				if !field.IsExported() {
+					// An unexported embed decodes but its declarative defaults
+					// and schema section would not apply: the three must agree.
+					return nil, errors.Errorf("configuration field %s: embedded sections must be exported types", at)
+				}
+				if _, err := configKeys(field.Type, keys, path, depth+1); err != nil {
+					return nil, err
+				}
+				continue
 			}
-			if err := validateConfigShape(field.Type, at, depth+1); err != nil {
-				return err
+			if hasOption(opts, "inline") {
+				return nil, errors.Errorf("configuration field %s: inline requires an embedded struct", at)
+			}
+			if name == "" {
+				return nil, errors.Errorf("configuration field %s needs an explicit yaml name", at)
+			}
+			if prev, dup := keys[name]; dup {
+				return nil, errors.Errorf("configuration fields %s and %s both decode as %q", prev, at, name)
+			}
+			keys[name] = at
+			if _, err := configKeys(field.Type, map[string]string{}, at, depth+1); err != nil {
+				return nil, err
 			}
 		}
 	case reflect.Slice:
-		return validateConfigShape(t.Elem(), path+"[]", depth+1)
+		if _, err := configKeys(t.Elem(), map[string]string{}, path+"[]", depth+1); err != nil {
+			return nil, err
+		}
 	case reflect.Map:
 		if t.Key().Kind() != reflect.String {
-			return errors.Errorf("configuration map %s needs string keys", path)
+			return nil, errors.Errorf("configuration map %s needs string keys", path)
 		}
-		return validateConfigShape(t.Elem(), path+"{}", depth+1)
+		if _, err := configKeys(t.Elem(), map[string]string{}, path+"{}", depth+1); err != nil {
+			return nil, err
+		}
 	case reflect.String, reflect.Bool,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
 	default:
-		return errors.Errorf("configuration field %s has unsupported kind %s", path, t.Kind())
+		return nil, errors.Errorf("configuration field %s has unsupported kind %s", path, t.Kind())
 	}
-	return nil
+	return keys, nil
 }
 
 func configSchema(cfg any) (jsonschema.Schema, error) {
