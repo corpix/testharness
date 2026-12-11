@@ -162,10 +162,13 @@ numbers, structs, slices, string-keyed typed maps, and optional pointers
 to supported types. Only optional pointers accept `null`; nil slices and
 maps serialize as empty collections. Use a pointer if absent and empty
 must differ. Do not put `omitempty` on configuration fields: zeros and
-cleared optional values need to be written for round-tripping. Inline
-only the anonymous embedded standard config or similar structs. Custom
-marshal/unmarshal hooks, inline maps, and interface fields are outside
-the supported contract.
+cleared optional values need to be written for round-tripping. Embedded
+sections must be exported struct types carrying an explicit
+`yaml:",inline"` tag — an untagged embed would be keyed by its type name,
+and an unexported one could not apply its declarative defaults. Duplicate
+YAML keys, including across embeds, are rejected before decoding.
+Custom marshal/unmarshal hooks, inline maps, and interface fields are
+outside the supported contract.
 
 Use `default` tags for defaults, JSON literals for collection defaults,
 and schema tags such as `description`, `minLength`, and `minimum` for
