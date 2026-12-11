@@ -83,9 +83,6 @@ func (a *App) RunScript(ctx context.Context, run *Run) error {
 	if err != nil {
 		return errors.Errorf("%s: %w", name, err)
 	}
-	if err := state.Setenv("WORK", state.Getwd()); err != nil {
-		return errors.Errorf("%s: %w", name, err)
-	}
 
 	log := run.Log
 	if log == nil {
@@ -93,9 +90,14 @@ func (a *App) RunScript(ctx context.Context, run *Run) error {
 	}
 
 	// The state is handed over to the script goroutine before it starts and
-	// taken back after Execute returned, so it stays single-goroutine.
+	// taken back after the run finished, so it stays single-goroutine. The
+	// worker reports even when a handler leaves through runtime.Goexit.
 	execErr := make(chan error, 1)
-	go func() { execErr <- a.runState(state, name, run.Script, log) }()
+	go func() {
+		err := errors.Errorf("%s: the script goroutine exited without returning", name)
+		defer func() { execErr <- err }()
+		err = a.runState(state, name, run.Script, log)
+	}()
 	err = <-execErr
 
 	// Teardown runs on its own goroutine as well: no cleanup executes on the
@@ -126,6 +128,9 @@ func (a *App) runState(state *State, name string, script *Archive, log io.Writer
 			err = errors.Errorf("%s: panic: %v\n%s", name, r, debug.Stack())
 		}
 	}()
+	if err := state.Setenv("WORK", state.Getwd()); err != nil {
+		return errors.Errorf("%s: %w", name, err)
+	}
 	if err := state.ExtractFiles(script); err != nil {
 		return errors.Errorf("%s: %w", name, err)
 	}

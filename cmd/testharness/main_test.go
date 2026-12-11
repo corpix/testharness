@@ -42,19 +42,27 @@ func cwd() string {
 	return wd
 }
 
-// run executes the binary with the test environment and returns its exit
-// status and streams. A process that outlives bound is killed and reported
-// with status -1.
+// run executes the binary and returns its exit status and streams. A process
+// that outlives bound is killed and reported with status -1.
 func run(t *testing.T, bound time.Duration, args ...string) (int, string, string) {
 	t.Helper()
-	return runIn(t, bound, nil, args...)
+	return runIn(t, bound, t.TempDir(), nil, args...)
 }
 
-// runIn is run with an extra environment for the child.
-func runIn(t *testing.T, bound time.Duration, env []string, args ...string) (int, string, string) {
+// runIn is run with an extra environment for the child, whose temporary
+// directory is privateDir: the inherited TMPDIR is stripped, so the last
+// value always wins.
+func runIn(t *testing.T, bound time.Duration, privateDir string, env []string, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	cmd.Env = append(append(os.Environ(), env...), "TMPDIR="+t.TempDir())
+	childEnv := env
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "TMPDIR=") {
+			childEnv = append(childEnv, kv)
+		}
+	}
+	childEnv = append(childEnv, env...)
+	cmd.Env = append(childEnv, "TMPDIR="+privateDir)
 	stdout, stderr := &strings.Builder{}, &strings.Builder{}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := cmd.Start(); err != nil {
@@ -62,6 +70,8 @@ func runIn(t *testing.T, bound time.Duration, env []string, args ...string) (int
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
 	select {
 	case err := <-done:
 		code := 0
@@ -71,9 +81,9 @@ func runIn(t *testing.T, bound time.Duration, env []string, args ...string) (int
 			t.Fatal(err)
 		}
 		return code, stdout.String(), stderr.String()
-	case <-time.After(bound):
+	case <-timer.C:
 		cmd.Process.Kill()
-		cmd.Wait()
+		<-done // one owner: the same Wait result is consumed, not re-waited
 		return -1, stdout.String(), stderr.String()
 	}
 }

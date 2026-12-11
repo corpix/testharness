@@ -9,16 +9,14 @@
 package e2e
 
 import (
-	"bufio"
-	"context"
-	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
 )
 
 const (
@@ -73,32 +71,58 @@ func ip(t *testing.T) string {
 // -1.
 func run(t *testing.T, bound time.Duration, args ...string) (int, string, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), bound)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	requireHarness(t)
+	cmd := exec.Command(args[0], args[1:]...)
 	stdout, stderr := &strings.Builder{}, &strings.Builder{}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	err := cmd.Run()
-	code := 0
-	if ee := (*exec.ExitError)(nil); errors.As(err, &ee) {
-		code = ee.ExitCode()
-	} else if ctx.Err() != nil {
-		code = -1
-	} else if err != nil {
+	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	return code, stdout.String(), stderr.String()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		code := 0
+		if errors.As(err, new(*exec.ExitError)) {
+			code = func() int {
+				var ee *exec.ExitError
+				errors.As(err, &ee)
+				return ee.ExitCode()
+			}()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return code, stdout.String(), stderr.String()
+	case <-timer.C:
+		cmd.Process.Kill()
+		<-done // one owner: the same Wait result is consumed, not re-waited
+		return -1, stdout.String(), stderr.String()
+	}
 }
 
-// start runs args without waiting and returns the process.
-func start(t *testing.T, args ...string) *exec.Cmd {
+// start runs args without waiting and returns the process and its single
+// exit channel. A test that never observes the exit leaves the kill to the
+// cleanup.
+func start(t *testing.T, args ...string) (*exec.Cmd, <-chan error) {
 	t.Helper()
 	requireHarness(t)
 	cmd := exec.Command(args[0], args[1:]...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	return cmd
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() {
+		select {
+		case <-done:
+		default:
+			cmd.Process.Kill()
+			<-done
+		}
+	})
+	return cmd, done
 }
 
 // writeScript writes a script file and returns its path.
@@ -109,16 +133,6 @@ func writeScript(t *testing.T, text string) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-// namespaceID is the identity of a namespace file, as in net:[4026532281].
-func namespaceID(t *testing.T, path string) string {
-	t.Helper()
-	id, err := os.Readlink(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
 }
 
 // await polls until probe succeeds or the bound passes.
@@ -144,24 +158,4 @@ func killAndWait(t *testing.T, cmd *exec.Cmd) int {
 		return ee.ExitCode()
 	}
 	return 0
-}
-
-// stdinPipe keeps a pipe open under the test and closes it at cleanup,
-// returning the write end.
-func stdinPipe(t *testing.T, cmd *exec.Cmd) io.WriteCloser {
-	t.Helper()
-	w, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { w.Close() })
-	return w
-}
-
-// scanLines returns a line reader over r.
-func scanLines(t *testing.T, r io.Reader) *bufio.Scanner {
-	t.Helper()
-	s := bufio.NewScanner(r)
-	s.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	return s
 }

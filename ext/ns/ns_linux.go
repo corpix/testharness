@@ -3,12 +3,12 @@
 package ns
 
 import (
-	"fmt"
 	"path/filepath"
 	"runtime"
 
 	"github.com/vishvananda/netns"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/atlas/net"
 )
 
@@ -56,7 +56,7 @@ func enterNamed(dir, name string, fn func() error) (err error) {
 			} else if r := recover(); r != nil {
 				// The panic unwinds: carry the restoration failure next to the
 				// panic value instead of dropping it.
-				panic(fmt.Errorf("%v; additionally, the original network namespace could not be restored: %v", r, rerr))
+				panic(errors.Errorf("%v; additionally, the original network namespace could not be restored: %w", r, restoreError{rerr}))
 			}
 			// No unlock: the thread is contaminated, and UnlockOSThread would
 			// return it to the pool for other goroutines.

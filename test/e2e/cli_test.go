@@ -59,7 +59,7 @@ func TestCLISignalCancellation(t *testing.T) {
 	dir := t.TempDir()
 	pidPath := filepath.Join(dir, "pid")
 	path := writeScript(t, "exec sh -c 'echo $$ > "+pidPath+"; exec sleep 60'\n")
-	cmd := start(t, harness, "run", path)
+	cmd, done := start(t, harness, "run", path)
 	var pid []byte
 	await(t, 20*time.Second, func() bool {
 		pid, _ = os.ReadFile(pidPath)
@@ -68,8 +68,6 @@ func TestCLISignalCancellation(t *testing.T) {
 	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
 		var ee *exec.ExitError

@@ -152,30 +152,19 @@ func run(inv *testscript.Invocation, dir string, enter enterFunc) (testscript.Ta
 	if err := enter(dir, name, func() error {
 		return inv.Invoke(call).Err
 	}); err != nil {
-		// A restoration failure is terminal and returned as it is. Entering
-		// failed: the command ran and could not, which an expectation may
-		// cover. Everything else is the nested outcome, already classified.
-		var restore restoreError
-		if errors.As(err, &restore) {
+		switch e := err.(type) {
+		case restoreError:
+			// Terminal: returned as it is, absorbing the nested outcome.
+			return nil, e
+		case enterError:
+			// Entering failed: the command ran and could not, which an
+			// expectation may cover.
+			return nil, testscript.OperationFailed(e.err)
+		default:
+			// The nested outcome, already classified and framed with the
+			// nested statement's location.
 			return nil, err
 		}
-		var entere enterError
-		if errors.As(err, &entere) {
-			return nil, testscript.OperationFailed(entere.err)
-		}
-		// Everything else is the nested outcome, already classified and
-		// framed with the nested statement's location.
-		return nil, err
 	}
 	return nil, nil
-}
-
-// argText returns the unexpanded text of an argument, as written in the
-// script.
-func argText(arg testscript.Arg) string {
-	var b strings.Builder
-	for _, frag := range arg {
-		b.WriteString(frag.Text)
-	}
-	return b.String()
 }

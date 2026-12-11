@@ -8,13 +8,22 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testscript"
 )
+
+// reverse returns the text with its runes in reverse order. It backs the
+// reverse script command and the hello subcommand's assertions.
+func reverse(text string) string {
+	runes := []rune(text)
+	for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
+		runes[i], runes[j] = runes[j], runes[i]
+	}
+	return string(runes)
+}
 
 func main() {
 	// Main installs signals, prints diagnostics and maps the exit status: a
@@ -27,7 +36,7 @@ func main() {
 func newApp() *testharness.App {
 	app := testharness.New()
 	if err := app.RegisterCommands(map[string]testharness.Cmd{
-		"reverse": reverse(),
+		"reverse": reverseCommand(),
 	}); err != nil {
 		panic(err) // configuration: cannot fail before the first execution
 	}
@@ -37,9 +46,9 @@ func newApp() *testharness.App {
 	return app
 }
 
-// reverse is a custom script command, written against the aliased engine
-// contracts.
-func reverse() testscript.Cmd {
+// reverseCommand is a custom script command, written against the aliased
+// engine contracts.
+func reverseCommand() testscript.Cmd {
 	return testscript.Command(
 		testscript.CmdUsage{
 			Summary: "print the text reversed",
@@ -47,11 +56,7 @@ func reverse() testscript.Cmd {
 			Detail:  []string{"A consumer-provided command: it is a plain engine command."},
 		},
 		func(inv *testscript.Invocation) (testscript.Task, error) {
-			text := []rune(strings.Join(inv.Args, " "))
-			for i, j := 0, len(text)-1; i < j; i, j = i+1, j-1 {
-				text[i], text[j] = text[j], text[i]
-			}
-			out := string(text) + "\n"
+			out := reverse(strings.Join(inv.Args, " ")) + "\n"
 			return func(context.Context) (string, string, error) { return out, "", nil }, nil
 		})
 }
@@ -69,14 +74,14 @@ func hello(app *testharness.App) *testharness.Subcommand {
 				return testharness.Exit(errors.New("hello takes exactly one name"), testharness.StatusUsage)
 			}
 			name := args.Get(0)
-			greeting := []rune("hello, " + name)
-			for i, j := 0, len(greeting)-1; i < j; i, j = i+1, j-1 {
-				greeting[i], greeting[j] = greeting[j], greeting[i]
-			}
-			// The greeting travels through the environment, so a name with
-			// script metacharacters cannot change the program.
+			// The name travels through the environment only: the script never
+			// contains it, so no name can change the program, whatever
+			// characters it carries. The engine quotes environment values
+			// inside regexp arguments, so the assertions stay literal.
+			greeting := "hello, " + name
 			script := &testharness.Archive{Comment: []byte(
-				"echo $GREETING\nstdout '^" + regexp.QuoteMeta(string(greeting)) + "$'\n" +
+				"echo $GREETING\nstdout ^$GREETING$\n" +
+					"reverse $GREETING\nstdout ^$REVERSED$\n" +
 					"reverse 'dlrow olleh'\nstdout '^hello world$'\n",
 			)}
 			workdir, err := os.MkdirTemp("", "custom-hello-")
@@ -90,7 +95,7 @@ func hello(app *testharness.App) *testharness.Subcommand {
 				Name:    "hello.txtar",
 				Script:  script,
 				Workdir: workdir,
-				Environ: append(os.Environ(), "GREETING="+string(greeting)),
+				Environ: append(os.Environ(), "GREETING="+greeting, "REVERSED="+reverse(greeting)),
 				Log:     stdout,
 			}); err != nil {
 				return err

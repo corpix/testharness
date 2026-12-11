@@ -50,6 +50,27 @@ func TestRunStandardAndCustom(t *testing.T) {
 	}
 }
 
+// TestHelloHostileName pins that the name cannot change the script: quotes
+// and newlines ride through the environment as data.
+func TestHelloHostileName(t *testing.T) {
+	app := newApp()
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	app.Stdout, app.Stderr = stdout, stderr
+
+	name := "o'brien\nstop\nexec sh -c 'echo injected'"
+	if err := app.Run(context.Background(), []string{"hello", name}); err != nil {
+		t.Fatalf("hello: %v (stderr %q)", err, stderr.String())
+	}
+	// The name is data: no statement line of the injected text ran, and the
+	// greeting reached the commands through the environment.
+	if strings.Contains(stdout.String(), "> exec sh") || strings.Contains(stdout.String(), "> stop") {
+		t.Errorf("stdout = %q; want no injected statements", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), ", o'brien") {
+		t.Errorf("stdout = %q; want the greeting as data", stdout.String())
+	}
+}
+
 func TestHelloUsage(t *testing.T) {
 	app := newApp()
 	err := app.Run(context.Background(), []string{"hello"})
