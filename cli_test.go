@@ -32,6 +32,7 @@ func TestConsoleModes(t *testing.T) {
 		write(t, "stop.txtar", header+"stop 'finished early'\necho unreachable\n")
 		// GOOS tags are deterministic independently of the test host.
 		write(t, "skip.txtar", header+"[GOOS:never-a-platform] echo x\n")
+		write(t, "expect.txtar", header+"[GOOS:never-a-platform] echo x\n! exec false\n? exec false\n")
 		for _, tt := range []struct {
 			args []string
 			out  string
@@ -45,6 +46,8 @@ func TestConsoleModes(t *testing.T) {
 			{[]string{"stop.txtar"}, "PASS stop.txtar (<time>)\n  finished early\n", false},
 			{[]string{"-q", "stop.txtar"}, "", false},
 			{[]string{"-q", "fail.txtar"}, "", true},
+			{[]string{"-v", "expect.txtar"}, header + "> [GOOS:never-a-platform] echo x\n[condition not met]\n" +
+				"> ! exec false\n[expected failure] exit status 1\n> ? exec false\n[tolerated failure] exit status 1\nPASS expect.txtar (<time>)\n", false},
 		} {
 			stdout, stderr, err := inProcess(t, append([]string{"run"}, tt.args...)...)
 			out := regexp.MustCompile(`\((?:\d+m)?\d+(?:\.\d+)?(?:ms|s)\)`).ReplaceAllString(stdout.String(), "(<time>)")
