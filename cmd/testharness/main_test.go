@@ -170,12 +170,13 @@ func TestBinaryRunPassAndFail(t *testing.T) {
 		t.Errorf("stdout = %q; want the transcript with -v", stdout)
 	}
 
-	failing := writeScript(t, "# fail\n\nexec false\n")
+	failing := writeScript(t, "# fail\n\nexec sh -c 'echo refused >&2; exit 7'\n")
 	code, stdout, stderr = run(t, 30*time.Second, "run", failing)
 	if code != 1 {
 		t.Fatalf("exit status %d; want 1", code)
 	}
-	if stdout != "" || !strings.Contains(stderr, "> exec false") || !strings.Contains(stderr, "FAIL "+failing) {
+	if stdout != "" || !strings.Contains(stderr, "[stderr]\nrefused\n") ||
+		!strings.Contains(stderr, "FAIL "+failing) || !strings.Contains(stderr, "exit status 7") {
 		t.Errorf("stdout = %q, stderr = %q; want the failing section and summary on stderr", stdout, stderr)
 	}
 }
