@@ -14,49 +14,48 @@
         pkgs = omnixiah.pkgs.${system};
         inherit (pkgs)
           buildGoModule
-          just
           go
+          just
+          lib
           mkShell
-          testers
           ;
-        e2eTest = buildGoModule {
-          name = "ns-e2e-test";
-          src = ./.;
-          # updated whenever the dependency set changes; a mismatching build
+        fs = lib.fileset;
+
+        # The system under test: the CLI and the module set. The e2e suite and
+        # the examples are consumers, not build inputs, so editing them never
+        # rebuilds the CLI.
+        goSources = fs.difference
+          (fs.fileFilter (
+            file: file.hasExt "go" || file.name == "go.mod" || file.name == "go.sum"
+          ) ./.)
+          (fs.unions [ ./test ./examples ]);
+
+        testharness = buildGoModule {
+          pname = "testharness";
+          version = "0.0.0-dev";
+          src = fs.toSource {
+            root = ./.;
+            fileset = goSources;
+          };
+          # updated whenever go.mod or go.sum changes; a mismatching build
           # reports the expected hash
-          vendorHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-          buildPhase = ''
-            runHook preBuild
-            go build -o testharness ./cmd/testharness
-            go test -c -tags=e2e -o ns-e2e-test ./e2e
-            runHook postBuild
-          '';
-          installPhase = ''
-            runHook preInstall
-            install -Dm555 testharness $out/bin/testharness
-            install -Dm555 ns-e2e-test $out/bin/ns-e2e-test
-            runHook postInstall
-          '';
+          vendorHash = "sha256-EbY2rNomf2VveGWxo+GFq0rAfXo0rojlz8z2GNmmYVQ=";
+          subPackages = [ "cmd/testharness" ];
+          doCheck = false;
+          meta.mainProgram = "testharness";
         };
       in
       {
+        packages = {
+          testharness = testharness;
+          default = testharness;
+        };
+
         checks =
           if pkgs.stdenv.hostPlatform.isLinux then
-            {
-              # real named namespaces through iproute2, run as root in a VM:
-              # `just test-e2e` builds and runs every *-e2e check
-              ns-e2e = pkgs.testers.nixosTest {
-                name = "ns-e2e";
-                nodes.machine = { pkgs, ... }: {
-                  environment.systemPackages = [
-                    pkgs.iproute2
-                    e2eTest
-                  ];
-                };
-                testScript = ''
-                  machine.succeed("ns-e2e-test -test.timeout=300s")
-                '';
-              };
+            pkgs.callPackage ./test/nix {
+              inherit testharness;
+              root = ./.;
             }
           else
             { };
