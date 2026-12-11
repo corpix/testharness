@@ -5,8 +5,9 @@ top of [`testscript`](https://git.tatikoma.dev/corpix/testscript). Testharness
 is an additive layer: the engine stays the sole script execution machinery,
 and this repository adds the host around it — the public application API and
 the extension contract in the `testharness` and `testharness/ext` packages,
-the standard extensions under `ext/`, the process-facing CLI in
-`testharness/cli`, and the `testharness` executable.
+the standard extensions under `ext/` — initialized by `ext/builtins`, which
+the root package knows nothing about beyond the call — the process-facing
+CLI in `testharness/cli`, and the `testharness` executable.
 
 ## Usage
 

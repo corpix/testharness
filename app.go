@@ -12,8 +12,7 @@ package testharness
 import (
 	"sync"
 
-	"git.tatikoma.dev/corpix/testharness/ext"
-	"git.tatikoma.dev/corpix/testharness/ext/ns"
+	"git.tatikoma.dev/corpix/testharness/ext/builtins"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -29,16 +28,14 @@ type App struct {
 	buildErr error
 }
 
-// New initializes the standard toolbox: the registry starts with the standard
-// extensions built from the effective configuration. To start from the
-// standard defaults, use Defaults[Config].
+// New installs the standard toolbox — ext/builtins builds the standard
+// extensions from the effective configuration — and returns an application
+// over the result. To start from the standard defaults, use Defaults[Config].
 func New(cfg Config) (*App, error) {
-	exts := ext.NewRegistry()
-	toolbox, err := ns.New(cfg.NS)
+	exts, err := builtins.Toolbox(cfg.NS)
 	if err != nil {
 		return nil, err
 	}
-	exts.MustRegister(toolbox)
 	return &App{exts: exts}, nil
 }
 
