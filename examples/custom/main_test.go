@@ -32,18 +32,22 @@ func TestHelloSubcommand(t *testing.T) {
 func TestRunStandardAndCustom(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "mixed.txtar")
-	text := "reverse 'standard and custom'\nstdout '^motsuc dna dradnats$'\n"
+	path := filepath.Join(dir, "custom.yaml")
+	if err := os.WriteFile(path, []byte("reverse:\n  suffix: '!'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text := "reverse 'standard and custom'\nstdout '^motsuc dna dradnats!$'\n"
 	if err := os.WriteFile(script, []byte(text), 0666); err != nil {
 		t.Fatal(err)
 	}
 
 	stdout := &bytes.Buffer{}
 	app := newCLI(stdout, nil)
-	if err := app.Run(context.Background(), []string{"run", "-v", "-C", dir, script}); err != nil {
+	if err := app.Run(context.Background(), []string{"-c", path, "run", "-v", "-C", dir, script}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	// Standard engine commands (stdout) matched the custom command's output.
-	if !strings.Contains(stdout.String(), "motsuc dna dradnats") {
+	if !strings.Contains(stdout.String(), "motsuc dna dradnats!") {
 		t.Errorf("stdout = %q; want the reversed text", stdout.String())
 	}
 }

@@ -143,6 +143,30 @@ func TestPresentationKeepsCapturedBytes(t *testing.T) {
 	}
 }
 
+func TestQuietShowsTeardownFailure(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "script.txtar")
+	write(t, path, "broken &worker\n# successful section\necho done\n")
+	var stdout, stderr bytes.Buffer
+	app := testharness.NewCLI(testharness.CLIOptions[testharness.Config]{
+		Stdout: &stdout, Stderr: &stderr,
+		Configure: func(app *testharness.App, _ *testharness.Config) error {
+			return app.Engine().Register("broken", testscript.Command(testharness.CmdUsage{Async: true}, func(*testharness.Invocation) (testharness.Task, error) {
+				return func(ctx context.Context) (string, string, error) {
+					<-ctx.Done()
+					return "", "join detail", testscript.OperationFailed(errors.New("join failed"))
+				}, nil
+			}))
+		},
+	})
+	err := app.Run(t.Context(), []string{"run", "-q", path})
+	if err == nil || stdout.Len() != 0 || !strings.Contains(stderr.String(), "[background worker completed] fail") ||
+		!strings.Contains(stderr.String(), "join detail") || !strings.Contains(stderr.String(), "FAIL "+path) ||
+		strings.Contains(stderr.String(), "successful section") {
+		t.Errorf("stdout=%q stderr=%q error=%v", &stdout, &stderr, err)
+	}
+}
+
 func TestRunHelp(t *testing.T) {
 	// A bare invocation shows the help and passes.
 	stdout, stderr, err := inProcess(t)

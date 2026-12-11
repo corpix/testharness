@@ -62,6 +62,26 @@ func TestNSExecRunsInside(t *testing.T) {
 	}
 }
 
+func TestNSDirectoryFromConfig(t *testing.T) {
+	requireHarness(t)
+	name, id := netns(t, "configured")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Mkdir("named", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("/run/netns", name), "named/configured"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("selected.yaml", []byte("ns:\n  directory: named\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := writeScript(t, "ns configured exec readlink /proc/self/ns/net\nstdout '^"+regexp.QuoteMeta(id)+"$'\n")
+	if code, stdout, stderr := run(t, time.Minute, harness, "-c", "selected.yaml", "run", "-C", t.TempDir(), path); code != 0 {
+		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
+	}
+}
+
 // TestNSBlockAndNested pins the block form and a nested transition: each
 // nested invocation observes its own namespace.
 func TestNSBlockAndNested(t *testing.T) {
@@ -72,8 +92,11 @@ func TestNSBlockAndNested(t *testing.T) {
 		"    exec readlink /proc/self/ns/net\n    stdout '^"+regexp.QuoteMeta(outer)+"$'\n"+
 		"    ns "+innerName+" exec readlink /proc/self/ns/net\n    stdout '^"+regexp.QuoteMeta(inner)+"$'\n"+
 		"end\n")
-	if code, stdout, stderr := run(t, time.Minute, harness, "run", path); code != 0 {
+	if code, stdout, stderr := run(t, time.Minute, harness, "run", "-v", path); code != 0 {
 		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
+	} else if !strings.Contains(stdout, "    > exec readlink /proc/self/ns/net\n") ||
+		!strings.Contains(stdout, "  > ns "+innerName+" exec readlink") {
+		t.Errorf("missing nested transcript:\n%s", stdout)
 	}
 }
 
@@ -84,8 +107,11 @@ func TestNSBackgroundCollection(t *testing.T) {
 	requireHarness(t)
 	name, id := netns(t, "background")
 	path := writeScript(t, "ns "+name+" exec sh -c 'sleep 0.2; readlink /proc/self/ns/net; true' &srv\nwait srv\nstdout '^"+regexp.QuoteMeta(id)+"$'\n")
-	if code, stdout, stderr := run(t, time.Minute, harness, "run", path); code != 0 {
+	if code, stdout, stderr := run(t, time.Minute, harness, "run", "-v", path); code != 0 {
 		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
+	} else if !strings.Contains(stdout, "[background srv started]") ||
+		!strings.Contains(stdout, "[background srv completed] pass") {
+		t.Errorf("missing background lifecycle in transcript:\n%s", stdout)
 	}
 }
 

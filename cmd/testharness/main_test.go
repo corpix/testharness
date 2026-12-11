@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,6 +113,23 @@ func TestBinaryHelp(t *testing.T) {
 		if !strings.Contains(stdout, tc.want) {
 			t.Errorf("%v: stdout = %q; want %q", tc.args, stdout, tc.want)
 		}
+	}
+}
+
+func TestRenamedBinaryStillUsesApplicationName(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "renamed")
+	if err := os.Symlink(bin, path); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--help")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "testharness - run testscript programs") ||
+		strings.Contains(string(out), "renamed") {
+		t.Errorf("renamed help: %v\n%s", err, out)
 	}
 }
 
