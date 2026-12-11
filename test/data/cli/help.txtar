@@ -16,9 +16,7 @@ stdout 'schema +print the configuration JSON Schema'
 cmp stderr empty
 
 # Help uses the application name even when the executable is renamed.
-binary testharness
-symlink renamed -> testharness
-exec ./renamed --help
+self 0 -as renamed --help
 stdout 'testharness - run testscript programs'
 ! stdout 'renamed'
 cmp stderr empty
