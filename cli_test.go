@@ -3,12 +3,12 @@ package testharness_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 )
 

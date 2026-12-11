@@ -4,13 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
+	stderrors "errors"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
 	"golang.org/x/tools/txtar"
 )
@@ -57,32 +57,32 @@ func (a *App) RunScript(ctx context.Context, run *Run) error {
 		name = "script"
 	}
 	if run.Script == nil {
-		return fmt.Errorf("%s: no script", name)
+		return errors.Errorf("%s: no script", name)
 	}
 	if run.Workdir == "" {
-		return fmt.Errorf("%s: no working directory", name)
+		return errors.Errorf("%s: no working directory", name)
 	}
 	workdir, err := filepath.Abs(run.Workdir)
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return errors.Errorf("%s: %w", name, err)
 	}
 	info, err := os.Stat(workdir)
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return errors.Errorf("%s: %w", name, err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%s: %s is not a directory", name, workdir)
+		return errors.Errorf("%s: %s is not a directory", name, workdir)
 	}
 
 	state, err := testscript.NewState(ctx, workdir, run.Environ)
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return errors.Errorf("%s: %w", name, err)
 	}
 	if err := state.Setenv("WORK", state.Getwd()); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return errors.Errorf("%s: %w", name, err)
 	}
 	if err := state.ExtractFiles(run.Script); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return errors.Errorf("%s: %w", name, err)
 	}
 
 	log := run.Log
@@ -101,7 +101,7 @@ func (a *App) RunScript(ctx context.Context, run *Run) error {
 
 	err = execErr
 	if closeErr := <-teardown; closeErr != nil {
-		err = errors.Join(err, closeErr)
+		err = stderrors.Join(err, closeErr)
 	}
 	return err
 }
@@ -112,7 +112,7 @@ func (a *App) RunScript(ctx context.Context, run *Run) error {
 func (a *App) execute(state *State, name string, program []byte, log io.Writer) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("%s: panic: %v\n%s", name, r, debug.Stack())
+			err = errors.Errorf("%s: panic: %v\n%s", name, r, debug.Stack())
 		}
 	}()
 	return a.engine.Execute(state, name, bufio.NewReader(bytes.NewReader(program)), log)

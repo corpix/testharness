@@ -12,13 +12,15 @@ package testharness
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
 	"github.com/urfave/cli/v3"
+
+	"git.tatikoma.dev/corpix/testharness/ext/ns"
 )
 
 // The script engine and its extension contracts, aliased so that the
@@ -73,6 +75,44 @@ func Exit(err error, status int) error {
 	return &StatusError{Err: err, Status: status}
 }
 
+// An extension is one entry of the standard toolbox: a registration function
+// that installs the extension's script commands and conditions.
+type extension struct {
+	name     string
+	register func(*App) error
+}
+
+// standardExtensions are the extensions of the standard distribution, in
+// registration order. Domain-specific extensions stay out of this table; a
+// custom distribution registers its own with RegisterCommands and
+// RegisterSubcommands.
+var standardExtensions = []extension{
+	{name: "ns", register: registerNS},
+}
+
+// registerNS installs the ns script commands, resolving named namespaces in
+// the directory NetNSDir holds at each run.
+func registerNS(a *App) error {
+	for name, cmd := range ns.Commands(func() string { return a.NetNSDir }) {
+		if err := a.RegisterCommands(map[string]Cmd{name: cmd}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// registerStandard walks the standard toolbox in one pass. Registration is
+// configuration: it cannot fail before the first execution, which is why New
+// discards the error.
+func (a *App) registerStandard() error {
+	for _, ext := range standardExtensions {
+		if err := ext.register(a); err != nil {
+			return errors.Errorf("register %s: %w", ext.name, err)
+		}
+	}
+	return nil
+}
+
 // An App is a testharness application: a script engine with the standard
 // toolbox and the subcommands that expose it.
 type App struct {
@@ -85,6 +125,11 @@ type App struct {
 	Stdout io.Writer
 	Stderr io.Writer
 
+	// NetNSDir is the directory the standard ns extension resolves named
+	// network namespaces in. It defaults to ns.DefaultDir and is read at
+	// each run, so scripts can be reconfigured between executions.
+	NetNSDir string
+
 	engine *Engine
 }
 
@@ -94,9 +139,10 @@ type App struct {
 // execution.
 func New() *App {
 	a := &App{
-		Stdout: os.Stdout,
-		Stderr: os.Stderr,
-		engine: testscript.NewEngine(),
+		NetNSDir: ns.DefaultDir,
+		Stdout:   os.Stdout,
+		Stderr:   os.Stderr,
+		engine:   testscript.NewEngine(),
 	}
 	a.Cli = &Subcommand{
 		Usage:        "run testscript programs extended for infrastructure testing",
@@ -106,9 +152,12 @@ func New() *App {
 	}
 	a.Cli.Writer = a.Stdout
 	a.Cli.ErrWriter = a.Stderr
-	// urfave exits the process when an action returns an ExitCoder. The handler
-	// keeps Run library-safe: Main owns diagnostics and the exit status.
+	// urfave exits the process when an action returns an ExitCoder. The
+	// handler keeps Run library-safe: Main owns diagnostics and the exit
+	// status.
 	a.Cli.ExitErrHandler = func(context.Context, *Subcommand, error) {}
+
+	_ = a.registerStandard()
 	return a
 }
 
@@ -163,7 +212,7 @@ func (a *App) checkSubcommandName(subcommand *Subcommand) error {
 		for _, name := range names {
 			for _, other := range taken {
 				if name == other {
-					return fmt.Errorf("subcommand %q is already registered", name)
+					return errors.Errorf("subcommand %q is already registered", name)
 				}
 			}
 		}

@@ -2,15 +2,18 @@ package testharness
 
 import (
 	"context"
-	"errors"
+	stderrors "errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/tools/txtar"
+
+	"git.tatikoma.dev/corpix/testharness/ext/ns"
 )
 
 // Exit statuses of the standard application.
@@ -97,21 +100,22 @@ func (a *App) name() string {
 }
 
 // status maps a Run outcome to a process exit status: nil passes, a StatusError
-// carries its own status, an interruption exits 128 plus the signal number, and
-// every other failure exits 1. Failures whose cause is a subprocess exit keep
-// StatusFailure: the child's status is the script's business, not the process's.
+// carries its own status, an interrupted run exits 128 plus the signal number
+// whatever its outcome, and every other failure exits 1. A failure whose cause
+// is a subprocess exit keeps StatusFailure: the child's status is the script's
+// business, not the process's.
 func (a *App) status(err error, sig os.Signal) int {
 	if err == nil {
 		return StatusPass
 	}
-	var coded *StatusError
-	if errors.As(err, &coded) {
-		return coded.Status
-	}
-	if sig != nil && errors.Is(err, context.Canceled) {
+	if sig != nil {
 		if s, ok := sig.(syscall.Signal); ok {
 			return 128 + int(s)
 		}
+	}
+	var coded *StatusError
+	if errors.As(err, &coded) {
+		return coded.Status
 	}
 	return StatusFailure
 }
@@ -120,7 +124,7 @@ func (a *App) status(err error, sig os.Signal) int {
 // command are both invocation errors.
 func (a *App) rootAction(ctx context.Context, cmd *Subcommand) error {
 	if args := cmd.Args(); args.Present() {
-		return Exit(fmt.Errorf("unknown command %q", args.First()), StatusUsage)
+		return Exit(errors.Errorf("unknown command %q", args.First()), StatusUsage)
 	}
 	return Exit(errors.New("no command given"), StatusUsage)
 }
@@ -147,6 +151,7 @@ func (a *App) runCommand() *Subcommand {
 			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "print the transcript of passing sections"},
 			&cli.StringFlag{Name: "workdir", Aliases: []string{"C"}, Usage: "run in the directory (default: a temporary directory, removed afterwards)"},
 			&cli.BoolFlag{Name: "work", Usage: "print the working directory and keep it"},
+			&cli.StringFlag{Name: "netns-dir", Value: ns.DefaultDir, Usage: "directory the ns command resolves named network namespaces in"},
 		},
 		OnUsageError: onUsageError,
 		Action:       a.runAction,
@@ -159,7 +164,7 @@ func (a *App) runCommand() *Subcommand {
 func (a *App) runAction(ctx context.Context, cmd *Subcommand) (err error) {
 	args := cmd.Args()
 	if args.Len() != 1 {
-		return Exit(fmt.Errorf("run takes exactly one script"), StatusUsage)
+		return Exit(errors.New("run takes exactly one script"), StatusUsage)
 	}
 	name := args.Get(0)
 	archive, err := txtar.ParseFile(name)
@@ -186,7 +191,7 @@ func (a *App) runAction(ctx context.Context, cmd *Subcommand) (err error) {
 	} else if created {
 		defer func() {
 			if rmErr := os.RemoveAll(workdir); rmErr != nil {
-				err = errors.Join(err, fmt.Errorf("remove working directory %s: %w", workdir, rmErr))
+				err = stderrors.Join(err, errors.Errorf("remove working directory %s: %w", workdir, rmErr))
 			}
 		}()
 	}
@@ -194,6 +199,8 @@ func (a *App) runAction(ctx context.Context, cmd *Subcommand) (err error) {
 	// Verbosity is engine configuration: a passing script is silent unless
 	// asked otherwise.
 	a.engine.Quiet = !cmd.Bool("verbose")
+
+	a.NetNSDir = cmd.String("netns-dir")
 
 	return a.RunScript(ctx, &Run{
 		Name:    name,
@@ -210,7 +217,7 @@ func checkDir(dir string) error {
 		return err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%s is not a directory", dir)
+		return errors.Errorf("%s is not a directory", dir)
 	}
 	return nil
 }
