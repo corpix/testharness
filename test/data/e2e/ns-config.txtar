@@ -1,7 +1,7 @@
 # A relative namespace directory is resolved from the invocation directory.
 mkdir named workdir
 symlink named/configured -> $NS_ENTRY
-harness 0 -c selected.yaml run -C workdir namespace.txtar
+self 0 -c selected.yaml run -C workdir namespace.txtar
 stdout '^PASS namespace\.txtar '
 cmp stderr empty
 

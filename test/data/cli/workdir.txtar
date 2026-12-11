@@ -1,5 +1,5 @@
 # The supplied working directory already contains the script's input.
-harness 0 run -C workdir read.txtar
+self 0 run -C workdir read.txtar
 stdout '^PASS read\.txtar '
 cmp stderr empty
 exists workdir/data.txt

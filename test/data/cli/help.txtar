@@ -1,16 +1,16 @@
 # The root and each standard subcommand provide discoverable help.
-harness 0 --help
+self 0 --help
 stdout 'testharness - run testscript programs'
 stdout 'run +execute a script'
 stdout 'config +inspect or validate configuration'
 cmp stderr empty
 
-harness 0 run --help
+self 0 run --help
 stdout 'testharness run \[options\] SCRIPT'
 stdout ' +--work +'
 cmp stderr empty
 
-harness 0 config --help
+self 0 config --help
 stdout 'defaults +print default configuration as YAML'
 stdout 'schema +print the configuration JSON Schema'
 cmp stderr empty

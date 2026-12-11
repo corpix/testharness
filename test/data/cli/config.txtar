@@ -1,34 +1,34 @@
 # Without a file in the invocation directory, show uses defaults.
 env NO_COLOR=
-harness 0 config show
+self 0 config show
 cmp stdout defaults.yaml
 cmp stderr empty
 
 # Discovery uses the invocation directory and explicit selection takes precedence.
 cd configured
-harness 0 config show
+self 0 config show
 cmp stdout testharness.yaml
 cmp stderr ../empty
-harness 0 -c selected.yaml config show
+self 0 -c selected.yaml config show
 cmp stdout selected.yaml
 cmp stderr ../empty
 
-harness 0 -c selected.yaml config validate
+self 0 -c selected.yaml config validate
 cmp stdout ../empty
 cmp stderr ../empty
-harness 2 -c invalid.yaml config validate
+self 2 -c invalid.yaml config validate
 cmp stdout ../empty
 stderr 'field unknown not found'
-harness 2 -c missing.yaml config show
+self 2 -c missing.yaml config show
 cmp stdout ../empty
 stderr 'missing\.yaml'
 
 # Defaults and schema ignore file selection and remain undecorated.
 cd ..
-harness 0 -c missing.yaml config defaults
+self 0 -c missing.yaml config defaults
 cmp stdout defaults.yaml
 cmp stderr empty
-harness 0 -c missing.yaml config schema
+self 0 -c missing.yaml config schema
 cmp stdout schema.json
 cmp stderr empty
 

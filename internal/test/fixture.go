@@ -41,7 +41,7 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.Register("harness", harnessCommand(binary)); err != nil {
+	if err := engine.Register("self", selfCommand(binary)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -59,7 +59,11 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	}
 }
 
-func harnessCommand(binary string) testscript.Cmd {
+// selfCommand runs the testharness binary under test: it delegates child
+// execution to the engine's exec command with output capture, compares the
+// child's exit status with the expected one, and exposes both streams to the
+// script's assertions.
+func selfCommand(binary string) testscript.Cmd {
 	return testscript.Command(testscript.CmdUsage{
 		Summary: "run the testharness binary with an expected exit status",
 		Args:    "STATUS [ARG...]",

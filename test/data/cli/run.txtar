@@ -1,45 +1,45 @@
 # Default success is a plain summary on redirected stdout.
 env NO_COLOR=
-harness 0 run pass.txtar
+self 0 run pass.txtar
 stdout '\APASS pass\.txtar \([^\n]+\)\n\z'
 ! stdout '\x1b'
 cmp stderr empty
 
 # Verbose success includes the transcript.
-harness 0 run -v pass.txtar
+self 0 run -v pass.txtar
 stdout '> echo \x27hello, world\x27'
 stdout '^PASS pass\.txtar '
 cmp stderr empty
 
 # Quiet success and skip are silent.
-harness 0 run -q pass.txtar
+self 0 run -q pass.txtar
 cmp stdout empty
 cmp stderr empty
 
-harness 0 run skip.txtar
+self 0 run skip.txtar
 stdout '\ASKIP skip\.txtar \([^\n]+\)\n\z'
 cmp stderr empty
 
-harness 0 run -q skip.txtar
+self 0 run -q skip.txtar
 cmp stdout empty
 cmp stderr empty
 
 # Default and quiet failure put the failing section and summary on stderr.
-harness 1 run fail.txtar
+self 1 run fail.txtar
 cmp stdout empty
 stderr '\[stderr\]\nrefused\n'
 stderr '^FAIL fail\.txtar '
 stderr 'exit status 7'
 ! stderr '\x1b'
 
-harness 1 run -q fail.txtar
+self 1 run -q fail.txtar
 cmp stdout empty
 stderr '\[stderr\]\nrefused\n'
 stderr '^FAIL fail\.txtar '
 stderr 'exit status 7'
 
 # Verbose failure streams the transcript and sends the summary to stderr.
-harness 1 run -v fail.txtar
+self 1 run -v fail.txtar
 cmp stdout failure-transcript.txt
 ! stdout '^FAIL '
 stderr '^FAIL fail\.txtar '

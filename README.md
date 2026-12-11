@@ -229,7 +229,7 @@ just fmt
 privileges: the suite re-executes itself inside disposable user and network
 namespaces, and skips with an explicit reason where the kernel refuses them.
 Built-binary CLI and VM scenario archives live under `test/data/cli`
-and `test/data/e2e`. The test-only `harness STATUS [ARG...]` command
+and `test/data/e2e`. The test-only `self STATUS [ARG...]` command
 checks the tested binary's exit status and exposes both streams to script
 assertions.
 

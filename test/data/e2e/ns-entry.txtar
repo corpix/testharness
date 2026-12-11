@@ -1,5 +1,5 @@
 # The child inherits the named namespace.
-harness 0 run namespace.txtar
+self 0 run namespace.txtar
 stdout '^PASS namespace\.txtar '
 cmp stderr empty
 

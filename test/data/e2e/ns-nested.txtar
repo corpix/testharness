@@ -1,5 +1,5 @@
 # Each nested invocation observes its own namespace.
-harness 0 run -v namespace.txtar
+self 0 run -v namespace.txtar
 stdout '^    > exec readlink /proc/self/ns/net$'
 stdout '^  > ns \$INNER exec readlink /proc/self/ns/net$'
 cmp stderr empty

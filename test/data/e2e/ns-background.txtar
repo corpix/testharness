@@ -1,5 +1,5 @@
 # A named wait collects the child even when it finishes immediately.
-harness 0 run -v namespace.txtar
+self 0 run -v namespace.txtar
 stdout '^  \[background srv started\]$'
 stdout '^\[background srv completed\] pass '
 cmp stderr empty
