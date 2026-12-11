@@ -198,16 +198,19 @@ namespaces, and skips with an explicit reason where the kernel refuses them.
 
 ## Dependencies
 
-Dependencies are added only when harness functionality requires them, and
-the resolved module set is vendored: `vendor/` is committed, so builds never
-fetch modules and downstream consumers do not need module proxies or
-checksum access for private modules.
+Dependencies are added only when harness functionality requires them. The
+resolved module set is vendored and `vendor/` is committed: the nix
+derivations build from it without a module fetch. A vendored tree in THIS
+repository does not propagate to consumers — Go ignores `vendor/` in
+dependency modules — so downstream modules still resolve dependencies
+normally and must repeat the netlink fork replacement below.
 
 - `git.tatikoma.dev/corpix/testscript` — the execution engine.
 - `git.tatikoma.dev/corpix/atlas` — infrastructure primitives; `ns` is built
   on `atlas/net`. The Atlas `go.mod` replaces `github.com/vishvananda/netlink`
-  with the corpix fork; the vendored tree carries the forked source, and
-  downstream consumers that vendor as well inherit it directly.
+  with the corpix fork, and Go module replacements are not inherited by
+  consumers: every module that imports testharness repeats
+  `replace github.com/vishvananda/netlink => git.tatikoma.dev/corpix/netlink ...`.
 - `github.com/urfave/cli/v3` — the CLI layer (`cli` package).
 - `go.yaml.in/yaml/v3`, `github.com/creasty/defaults`,
   `github.com/swaggest/jsonschema-go` — typed configuration and schema.

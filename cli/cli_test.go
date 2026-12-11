@@ -67,6 +67,23 @@ func TestConsoleModes(t *testing.T) {
 	}
 }
 
+func TestSubcommandCollisions(t *testing.T) {
+	for _, dup := range []*cli.Subcommand{
+		{Name: "run"},
+		{Name: "other", Aliases: []string{"config"}},
+		{Name: "other", Aliases: []string{"other"}},
+		{},
+		nil,
+	} {
+		app := cli.New(cli.Options[testharness.Config]{
+			Subcommands: []func() *cli.Subcommand{func() *cli.Subcommand { return dup }},
+		})
+		if err := app.Run(context.Background(), nil); err == nil {
+			t.Errorf("invalid command accepted: %+v", dup)
+		}
+	}
+}
+
 type chunks chan string
 
 func (c chunks) Write(p []byte) (int, error) {

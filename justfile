@@ -15,7 +15,7 @@ vet:
   go vet -tags=e2e ./test/...
 
 fmt:
-  gofmt -l -w .
+  find . -name vendor -prune -o -name '*.go' -print | xargs gofmt -l -w
 
 # build and run every e2e nix check (e2e and e2e-*); extra arguments are
 # passed to nix build, e.g. `just test-e2e --rebuild` to rerun past the cache
