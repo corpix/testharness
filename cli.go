@@ -101,9 +101,10 @@ func (a *App) name() string {
 
 // status maps a Run outcome to a process exit status: nil passes, a StatusError
 // carries its own status, an interrupted run exits 128 plus the signal number
-// whatever its outcome, and every other failure exits 1. A failure whose cause
-// is a subprocess exit keeps StatusFailure: the child's status is the script's
-// business, not the process's.
+// whatever its outcome, and every other failure exits 1. A script failure
+// keeps StatusFailure even when its cause is a subprocess exit: the child's
+// status is the script's business, not the process's. A consumer subcommand's
+// urfave exit error maps to its status.
 func (a *App) status(err error, sig os.Signal) int {
 	if err == nil {
 		return StatusPass
@@ -116,6 +117,14 @@ func (a *App) status(err error, sig os.Signal) int {
 	var coded *StatusError
 	if errors.As(err, &coded) {
 		return coded.Status
+	}
+	var scripted *CommandError
+	if errors.As(err, &scripted) {
+		return StatusFailure
+	}
+	var coder cli.ExitCoder
+	if errors.As(err, &coder) {
+		return coder.ExitCode()
 	}
 	return StatusFailure
 }

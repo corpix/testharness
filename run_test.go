@@ -3,13 +3,13 @@ package testharness_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testscript"
 	"golang.org/x/tools/txtar"
@@ -212,6 +212,7 @@ func TestRunScriptFixtures(t *testing.T) {
 			},
 		},
 		Workdir: t.TempDir(),
+		Log:     io.Discard,
 	})
 	if err != nil {
 		t.Fatalf("execute: %v", err)

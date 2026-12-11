@@ -4,10 +4,11 @@ package testharness
 
 import (
 	"context"
-	"errors"
 	"os"
 	"syscall"
 	"testing"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
 )
 
 func TestStatusMapping(t *testing.T) {
@@ -24,7 +25,7 @@ func TestStatusMapping(t *testing.T) {
 		{"usage", Exit(errors.New("bad"), StatusUsage), nil, StatusUsage},
 		{"interrupt", context.Canceled, syscall.SIGINT, 130},
 		{"terminated", context.Canceled, syscall.SIGTERM, 143},
-		{"signal without cancellation", errors.New("boom"), syscall.SIGINT, StatusFailure},
+		{"interrupted failure", errors.New("boom"), syscall.SIGINT, 130},
 	}
 	for _, tc := range tests {
 		if got := app.status(tc.err, tc.sig); got != tc.want {
