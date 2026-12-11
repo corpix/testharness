@@ -228,6 +228,11 @@ func validateConfigShape(t reflect.Type, path string, depth int) error {
 // struct level decodes. Nested structs, slices, and maps get their own key
 // namespaces; inline embeds share the enclosing struct's.
 func configKeys(t reflect.Type, keys map[string]string, path string, depth int) (map[string]string, error) {
+	// The bound holds at the top of every step, so a cycle through slices,
+	// maps, or struct fields terminates, not only one through pointers.
+	if depth > 16 {
+		return nil, errors.Errorf("configuration type %s nests too deeply or is recursive", path)
+	}
 	for t.Kind() == reflect.Pointer {
 		// Each indirection spends budget, so a recursive pointer type such
 		// as `type P *P` terminates instead of looping forever.
@@ -310,6 +315,9 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int) 
 	case reflect.Map:
 		if t.Key().Kind() != reflect.String {
 			return nil, errors.Errorf("configuration map %s needs string keys", path)
+		}
+		if unsupportedDecoding(t.Key()) {
+			return nil, errors.Errorf("configuration map %s uses a key type with unsupported decoding hooks", path)
 		}
 		if _, err := configKeys(t.Elem(), map[string]string{}, path+"{}", depth+1); err != nil {
 			return nil, err

@@ -1,4 +1,4 @@
-package testharness_test
+package cli_test
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/cli"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestConfigSelection(t *testing.T) {
@@ -244,6 +245,10 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 		testharness.Config `yaml:",inline"`
 		Bad                *recursive `yaml:"bad"`
 	}
+	type cycle struct {
+		testharness.Config `yaml:",inline"`
+		Kids               []cycle `yaml:"kids"`
+	}
 	for _, tt := range []struct {
 		name, want string
 		call       func() error
@@ -260,6 +265,7 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 		{"unknown option", `unsupported yaml tag option "bogus"`, func() error { return shapeProbe[unknownOption](t) }},
 		{"empty option", `unsupported yaml tag option ""`, func() error { return shapeProbe[emptyOption](t) }},
 		{"recursive pointer", "nests too deeply or is recursive", func() error { return shapeProbe[recursive](t) }},
+		{"recursive slice", "nests too deeply or is recursive", func() error { return shapeProbe[cycle](t) }},
 	} {
 		if err := tt.call(); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: error = %v; want %q", tt.name, err, tt.want)
@@ -294,16 +300,48 @@ type EmbeddedSection struct {
 }
 
 func TestConfigShapeRejectsHookedTypes(t *testing.T) {
-	type distribution struct {
-		testharness.Config `yaml:",inline"`
-		EmbeddedSection    `yaml:",inline"`
-		After              time.Duration `yaml:"after"`
-		Stamp              time.Time     `yaml:"stamp"`
-		Custom             textValue     `yaml:"custom"`
+	for _, tt := range []struct {
+		name, kind string
+	}{
+		{"duration", "time.Duration"},
+		{"time", "time.Time"},
+		{"text hooks", "textValue"},
+		{"yaml hooks", "yamlValue"},
+	} {
+		if err := shapeProbeHooked(t, tt.kind); err == nil ||
+			!strings.Contains(err.Error(), "unsupported decoding hooks") {
+			t.Errorf("%s: error = %v; want the hooked type rejected", tt.name, err)
+		}
 	}
-	if err := shapeProbe[distribution](t); err == nil ||
-		!strings.Contains(err.Error(), "unsupported decoding hooks") {
-		t.Errorf("hooked fields: error = %v", err)
+}
+
+func shapeProbeHooked(t *testing.T, kind string) error {
+	t.Helper()
+	switch kind {
+	case "time.Duration":
+		type distribution struct {
+			testharness.Config `yaml:",inline"`
+			After              time.Duration `yaml:"after"`
+		}
+		return shapeProbe[distribution](t)
+	case "time.Time":
+		type distribution struct {
+			testharness.Config `yaml:",inline"`
+			Stamp              time.Time `yaml:"stamp"`
+		}
+		return shapeProbe[distribution](t)
+	case "textValue":
+		type distribution struct {
+			testharness.Config `yaml:",inline"`
+			Custom             textValue `yaml:"custom"`
+		}
+		return shapeProbe[distribution](t)
+	default:
+		type distribution struct {
+			testharness.Config `yaml:",inline"`
+			Custom             yamlValue `yaml:"custom"`
+		}
+		return shapeProbe[distribution](t)
 	}
 }
 
@@ -313,6 +351,13 @@ type textValue struct{}
 
 func (textValue) MarshalText() ([]byte, error)  { return []byte("text"), nil }
 func (t *textValue) UnmarshalText([]byte) error { return nil }
+
+// yamlValue is a distribution type with YAML hooks, which the configuration
+// contract excludes.
+type yamlValue struct{}
+
+func (yamlValue) MarshalYAML() (any, error)         { return nil, nil }
+func (t *yamlValue) UnmarshalYAML(*yaml.Node) error { return nil }
 
 func TestConfigShapeAcceptsContractFields(t *testing.T) {
 	type distribution struct {
