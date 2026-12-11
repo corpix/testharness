@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	git.tatikoma.dev/corpix/atlas v0.0.0-20261209161352-30aed59596a6
-	git.tatikoma.dev/corpix/testscript v0.0.3-0.20261211115558-0a531f9f5418
+	git.tatikoma.dev/corpix/testscript v0.0.0-20261211123510-7ccdcd1d39c0
 	github.com/urfave/cli/v3 v3.14.0
 	github.com/vishvananda/netns v0.0.5
 	golang.org/x/tools v0.14.0
@@ -24,7 +24,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace (
-	git.tatikoma.dev/corpix/testscript => ../testscript
-	github.com/vishvananda/netlink => git.tatikoma.dev/corpix/netlink v0.0.0-20261209133105-54ada0bdd5c7
-)
+replace github.com/vishvananda/netlink => git.tatikoma.dev/corpix/netlink v0.0.0-20261209133105-54ada0bdd5c7
