@@ -32,7 +32,7 @@ import the standard library as `stderrors "errors"` alongside.
   `Install` on an engine — keeps its typed configuration and validation in
   its own package, and accepts reconfiguration through `ext.Option` when it
   implements `ext.Configurable`. A standard extension is a builtin: it
-  registers its builder with `ext.RegisterBuiltin` from `init`, so
+  registers its builder with `ext.Register` from `init`, so
   importing the package — which the standard Config's section types do —
   installs it, and `ext.Toolbox` builds the toolbox from the configuration
   sections `New` passes. The root package holds no concrete extension

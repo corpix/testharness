@@ -16,12 +16,12 @@ var (
 	builders   = map[reflect.Type]func(section any) (Extension, error){}
 )
 
-// RegisterBuiltin installs how the standard toolbox builds an extension from
-// a configuration section of type S. Standard extension packages call it
-// from init: importing the package installs its builder, and Toolbox builds
-// the extension from the matching section. Registering a builder for an
-// already claimed section type is a defect and panics.
-func RegisterBuiltin[S any](build func(S) (Extension, error)) {
+// Register installs how the standard toolbox builds an extension from a
+// configuration section of type S. Standard extension packages call it from
+// init: importing the package installs its builder, and Toolbox builds the
+// extension from the matching section. Registering a builder for an already
+// claimed section type is a defect and panics.
+func Register[S any](build func(S) (Extension, error)) {
 	var claim S
 	key := reflect.TypeFor[S]()
 	buildersMu.Lock()

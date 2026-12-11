@@ -8,7 +8,7 @@ import (
 // builder, and ext.Toolbox builds the extension from a Config section. The
 // standard configuration keeps this import alive through its ns field.
 func init() {
-	ext.RegisterBuiltin(func(cfg Config) (ext.Extension, error) {
+	ext.Register(func(cfg Config) (ext.Extension, error) {
 		toolbox, err := New(cfg)
 		if err != nil {
 			return nil, err

@@ -74,11 +74,11 @@ type toolboxSection struct {
 // used extension name.
 type aliasSection struct{}
 
-// TestRegisterBuiltin drives the registration contract with a local builder:
-// the section type claims the build, duplicates panic, and the built
-// extension lands in the registry under its name.
-func TestRegisterBuiltin(t *testing.T) {
-	ext.RegisterBuiltin(func(cfg toolboxSection) (ext.Extension, error) {
+// TestRegister drives the registration contract with a local builder: the
+// section type claims the build, duplicates panic, and the built extension
+// lands in the registry under its name.
+func TestRegister(t *testing.T) {
+	ext.Register(func(cfg toolboxSection) (ext.Extension, error) {
 		if cfg.Fail != nil {
 			return nil, cfg.Fail
 		}
@@ -101,7 +101,7 @@ func TestRegisterBuiltin(t *testing.T) {
 	})
 
 	t.Run("a second builder claiming the name is a duplicate", func(t *testing.T) {
-		ext.RegisterBuiltin(func(aliasSection) (ext.Extension, error) {
+		ext.Register(func(aliasSection) (ext.Extension, error) {
 			return &toolboxExtension{name: "local"}, nil
 		})
 		// Both sections in one toolbox: the first claims "local", the second
@@ -120,7 +120,7 @@ func TestRegisterBuiltin(t *testing.T) {
 				t.Fatalf("recover = %v; want the duplicate rejection", r)
 			}
 		}()
-		ext.RegisterBuiltin(func(toolboxSection) (ext.Extension, error) { return nil, nil })
+		ext.Register(func(toolboxSection) (ext.Extension, error) { return nil, nil })
 	})
 }
 
