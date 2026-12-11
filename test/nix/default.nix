@@ -8,19 +8,22 @@
 let
   fs = lib.fileset;
 
-  # Go sources, module files, and the committed vendor tree: edits to the
-  # nix files or the docs never rebuild the suite. The examples are consumer
-  # code, not suite inputs.
+  # Go sources, module files, and the committed vendor tree — included
+  # wholesale, because vendored packages may embed non-Go assets: edits to
+  # the nix files or the docs never rebuild the suite. The examples are
+  # consumer code, not suite inputs.
   e2eSrc = fs.toSource {
     inherit root;
     fileset = fs.difference
-      (fs.fileFilter (
-        file:
-        file.hasExt "go"
-        || file.name == "go.mod"
-        || file.name == "go.sum"
-        || file.name == "modules.txt"
-      ) root)
+      (fs.union
+        (fs.fileFilter (
+          file:
+          file.hasExt "go"
+          || file.name == "go.mod"
+          || file.name == "go.sum"
+          || file.name == "modules.txt"
+        ) root)
+        (root + "/vendor"))
       (root + "/examples");
   };
 

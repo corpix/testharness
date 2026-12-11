@@ -22,16 +22,20 @@
         fs = lib.fileset;
 
         # The system under test: the CLI, the module set, and the committed
-        # vendor tree. The e2e suite and the examples are consumers, not
-        # build inputs, so editing them never rebuilds the CLI.
+        # vendor tree. The vendor directory is included wholesale: vendored
+        # packages may embed non-Go assets. The e2e suite and the examples
+        # are consumers, not build inputs, so editing them never rebuilds
+        # the CLI.
         goSources = fs.difference
-          (fs.fileFilter (
-            file:
-            file.hasExt "go"
-            || file.name == "go.mod"
-            || file.name == "go.sum"
-            || file.name == "modules.txt"
-          ) ./.)
+          (fs.union
+            (fs.fileFilter (
+              file:
+              file.hasExt "go"
+              || file.name == "go.mod"
+              || file.name == "go.sum"
+              || file.name == "modules.txt"
+            ) ./.)
+            (root + "/vendor"))
           (fs.unions [ ./test ./examples ]);
 
         testharness = buildGoModule {
