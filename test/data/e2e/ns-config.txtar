@@ -3,7 +3,7 @@ mkdir named workdir
 symlink named/configured -> $NS_ENTRY
 harness 0 -c selected.yaml run -C workdir namespace.txtar
 stdout '^PASS namespace\.txtar '
-! stderr '(?s).'
+cmp stderr empty
 
 -- selected.yaml --
 ns:
@@ -11,3 +11,4 @@ ns:
 -- namespace.txtar --
 ns configured exec readlink /proc/self/ns/net
 stdout ^$NS_ID$
+-- empty --

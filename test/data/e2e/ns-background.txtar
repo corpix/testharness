@@ -2,9 +2,10 @@
 harness 0 run -v namespace.txtar
 stdout '^  \[background srv started\]$'
 stdout '^\[background srv completed\] pass '
-! stderr '(?s).'
+cmp stderr empty
 
 -- namespace.txtar --
 ns $NS exec readlink /proc/self/ns/net &srv
 wait srv
 stdout ^$NS_ID$
+-- empty --

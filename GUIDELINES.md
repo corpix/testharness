@@ -60,6 +60,11 @@ import the standard library as `stderrors "errors"` alongside.
 - Keep test fixtures under `test/data` and shared test helpers under
   `internal/test`. Scripts and fixtures use the `.txtar` extension; script
   execution stays extension-agnostic.
+- Store exact multiline expectations in named files within the same txtar
+  archive using `-- filename --`. Compare captured streams with
+  `cmp stdout filename` or `cmp stderr filename`. Use a zero-length entry
+  for an empty stream. Use regex assertions for partial matches or output
+  with variable content such as durations, paths, or namespace identities.
 - Namespace integration runs inside `just check` through the user-namespace
   re-exec in `internal/test/namespace`; it requires no elevated privileges and skips
   with an explicit reason where namespaces are unavailable. Privileged tests

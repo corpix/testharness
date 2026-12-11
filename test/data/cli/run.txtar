@@ -3,44 +3,44 @@ env NO_COLOR=
 harness 0 run pass.txtar
 stdout '\APASS pass\.txtar \([^\n]+\)\n\z'
 ! stdout '\x1b'
-! stderr '(?s).'
+cmp stderr empty
 
 # Verbose success includes the transcript.
 harness 0 run -v pass.txtar
 stdout '> echo \x27hello, world\x27'
 stdout '^PASS pass\.txtar '
-! stderr '(?s).'
+cmp stderr empty
 
 # Quiet success and skip are silent.
 harness 0 run -q pass.txtar
-! stdout '(?s).'
-! stderr '(?s).'
+cmp stdout empty
+cmp stderr empty
 
 harness 0 run skip.txtar
 stdout '\ASKIP skip\.txtar \([^\n]+\)\n\z'
-! stderr '(?s).'
+cmp stderr empty
 
 harness 0 run -q skip.txtar
-! stdout '(?s).'
-! stderr '(?s).'
+cmp stdout empty
+cmp stderr empty
 
 # Default and quiet failure put the failing section and summary on stderr.
 harness 1 run fail.txtar
-! stdout '(?s).'
+cmp stdout empty
 stderr '\[stderr\]\nrefused\n'
 stderr '^FAIL fail\.txtar '
 stderr 'exit status 7'
 ! stderr '\x1b'
 
 harness 1 run -q fail.txtar
-! stdout '(?s).'
+cmp stdout empty
 stderr '\[stderr\]\nrefused\n'
 stderr '^FAIL fail\.txtar '
 stderr 'exit status 7'
 
 # Verbose failure streams the transcript and sends the summary to stderr.
 harness 1 run -v fail.txtar
-stdout '\[stderr\]\nrefused\n'
+cmp stdout failure-transcript.txt
 ! stdout '^FAIL '
 stderr '^FAIL fail\.txtar '
 stderr 'exit status 7'
@@ -55,3 +55,9 @@ stdout '^hello, world$'
 -- fail.txtar --
 # fail
 exec sh -c 'echo refused >&2; exit 7'
+-- failure-transcript.txt --
+# fail
+> exec sh -c 'echo refused >&2; exit 7'
+[stderr]
+refused
+-- empty --

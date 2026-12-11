@@ -1,38 +1,36 @@
 # Without a file in the invocation directory, show uses defaults.
 env NO_COLOR=
 harness 0 config show
-stdout '\Ans:\n  directory: /run/netns\n\z'
-! stderr '(?s).'
+cmp stdout defaults.yaml
+cmp stderr empty
 
 # Discovery uses the invocation directory and explicit selection takes precedence.
 cd configured
 harness 0 config show
-stdout '\Ans:\n  directory: discovered\n\z'
-! stderr '(?s).'
+cmp stdout testharness.yaml
+cmp stderr ../empty
 harness 0 -c selected.yaml config show
-stdout '\Ans:\n  directory: selected\n\z'
-! stderr '(?s).'
+cmp stdout selected.yaml
+cmp stderr ../empty
 
 harness 0 -c selected.yaml config validate
-! stdout '(?s).'
-! stderr '(?s).'
+cmp stdout ../empty
+cmp stderr ../empty
 harness 2 -c invalid.yaml config validate
-! stdout '(?s).'
+cmp stdout ../empty
 stderr 'field unknown not found'
 harness 2 -c missing.yaml config show
-! stdout '(?s).'
+cmp stdout ../empty
 stderr 'missing\.yaml'
 
 # Defaults and schema ignore file selection and remain undecorated.
+cd ..
 harness 0 -c missing.yaml config defaults
-stdout '\Ans:\n  directory: /run/netns\n\z'
-! stderr '(?s).'
+cmp stdout defaults.yaml
+cmp stderr empty
 harness 0 -c missing.yaml config schema
-stdout '\A\{\n +"\$schema": "http://json-schema.org/draft-07/schema#",'
-stdout '"default": "/run/netns"'
-stdout '\n\}\n\z'
-! stdout '\x1b'
-! stderr '(?s).'
+cmp stdout schema.json
+cmp stderr empty
 
 -- configured/testharness.yaml --
 ns:
@@ -43,3 +41,28 @@ ns:
 -- configured/invalid.yaml --
 ns:
   unknown: true
+-- defaults.yaml --
+ns:
+  directory: /run/netns
+-- schema.json --
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "ns": {
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "description": "Directory containing named network namespaces.",
+          "default": "/run/netns",
+          "minLength": 1,
+          "pattern": "^[^\\x00]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "type": "object"
+}
+-- empty --

@@ -1,7 +1,8 @@
 # A missing namespace is an operation failure covered by negation.
 harness 0 run namespace.txtar
 stdout '^PASS namespace\.txtar '
-! stderr '(?s).'
+cmp stderr empty
 
 -- namespace.txtar --
 ! ns no-such-namespace-here exec true
+-- empty --

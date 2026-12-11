@@ -1,36 +1,37 @@
 # Invocation errors report a single diagnostic on stderr and exit 2.
 harness 2 bogus
-! stdout '(?s).'
+cmp stdout empty
 stderr '\Atestharness: unknown command "bogus"\n'
 stderr '^USAGE:$'
 stderr 'testharness \[global options'
 ! stderr '\ntestharness: '
 
 harness 2 run
-! stdout '(?s).'
+cmp stdout empty
 stderr '\Atestharness: run requires exactly one SCRIPT\n'
 stderr 'testharness run \[options\] SCRIPT'
 ! stderr '\ntestharness: '
 
 harness 2 run missing.txtar
-! stdout '(?s).'
+cmp stdout empty
 stderr '\Atestharness: [^\n]*no such file[^\n]*\n\z'
 
 harness 2 run -v -q passing.txtar
-! stdout '(?s).'
+cmp stdout empty
 stderr '\Atestharness: --verbose and --quiet cannot be combined\n'
 stderr 'testharness run \[options\] SCRIPT'
 ! stderr '\ntestharness: '
 
 harness 2 config show extra
-! stdout '(?s).'
+cmp stdout empty
 stderr 'unexpected positional arguments'
 stderr 'testharness config show'
 
 harness 2 run --nope
-! stdout '(?s).'
+cmp stdout empty
 stderr 'flag provided but not defined'
 stderr 'testharness run \[options\] SCRIPT'
 
 -- passing.txtar --
 echo ok
+-- empty --

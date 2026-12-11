@@ -2,7 +2,7 @@
 harness 0 run -v namespace.txtar
 stdout '^    > exec readlink /proc/self/ns/net$'
 stdout '^  > ns \$INNER exec readlink /proc/self/ns/net$'
-! stderr '(?s).'
+cmp stderr empty
 
 -- namespace.txtar --
 ns $OUTER do
@@ -11,3 +11,4 @@ ns $OUTER do
     ns $INNER exec readlink /proc/self/ns/net
     stdout ^$INNER_ID$
 end
+-- empty --

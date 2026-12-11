@@ -1,8 +1,9 @@
 # The child inherits the named namespace.
 harness 0 run namespace.txtar
 stdout '^PASS namespace\.txtar '
-! stderr '(?s).'
+cmp stderr empty
 
 -- namespace.txtar --
 ns $NS exec readlink /proc/self/ns/net
 stdout ^$NS_ID$
+-- empty --
