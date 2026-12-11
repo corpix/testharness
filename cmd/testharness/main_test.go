@@ -28,7 +28,10 @@ func TestMain(m *testing.M) {
 	if out, err := build.CombinedOutput(); err != nil {
 		panic("build: " + err.Error() + ": " + string(out))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	// RemoveAll before Exit: a defer would never run.
+	os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func cwd() string {
@@ -39,11 +42,19 @@ func cwd() string {
 	return wd
 }
 
-// run executes the binary and returns its exit status and streams. A process
-// that outlives bound is killed and reported with status -1.
+// run executes the binary with the test environment and returns its exit
+// status and streams. A process that outlives bound is killed and reported
+// with status -1.
 func run(t *testing.T, bound time.Duration, args ...string) (int, string, string) {
 	t.Helper()
+	return runIn(t, bound, nil, args...)
+}
+
+// runIn is run with an extra environment for the child.
+func runIn(t *testing.T, bound time.Duration, env []string, args ...string) (int, string, string) {
+	t.Helper()
 	cmd := exec.Command(bin, args...)
+	cmd.Env = append(append(os.Environ(), env...), "TMPDIR="+t.TempDir())
 	stdout, stderr := &strings.Builder{}, &strings.Builder{}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := cmd.Start(); err != nil {

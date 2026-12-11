@@ -137,7 +137,7 @@ func reexecOrSkip(m *testing.M) {
 	if err != nil {
 		exe = "/proc/self/exe"
 	}
-	inner := exec.Command(exe)
+	inner := exec.Command(exe, os.Args[1:]...)
 	inner.Env = append(os.Environ(), envInside+"=1")
 	inner.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:                 syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
