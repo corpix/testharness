@@ -1,10 +1,14 @@
 // Binary tests: the built executable is the unit. They pin the CLI contract
-// end to end: exit statuses, stream separation, the working directory flags,
-// and signal cancellation through the process boundary.
+// end to end — exit statuses, stream separation, the application name, the
+// working directory flags, and signal cancellation — which no in-process test
+// can observe across the process boundary. The binary is built once for the
+// suite.
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -24,35 +28,16 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	defer os.RemoveAll(dir)
-
 	bin = filepath.Join(dir, "testharness")
-	build := exec.Command("go", "build", "-o", bin, "git.tatikoma.dev/corpix/testharness/cmd/testharness")
-	build.Dir = filepath.Join(cwd(), "..", "..")
+	build := exec.Command("go", "build", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
-		panic("build: " + err.Error() + ": " + string(out))
+		fmt.Fprintf(os.Stderr, "go build: %v: %s\n", err, out)
+		os.Exit(1)
 	}
 	code := m.Run()
 	// RemoveAll before Exit: a defer would never run.
 	os.RemoveAll(dir)
 	os.Exit(code)
-}
-
-func cwd() string {
-	wd, err := os.Getwd()
-	if err != nil {
-		panic(err)
-	}
-	return wd
-}
-
-func writeScript(t *testing.T, text string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "script.txtar")
-	if err := os.WriteFile(path, []byte(text), 0666); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 func TestBinaryFixtures(t *testing.T) {
@@ -66,8 +51,30 @@ func TestBinaryFixtures(t *testing.T) {
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			test.Run(t, fixtures, name, bin, "TESTHARNESS_UNDER_TEST="+bin)
+			test.Run(t, fixtures, name, bin)
 		})
+	}
+}
+
+// TestBinaryHelpKeepsName pins that the CLI presents itself as testharness
+// even when the executable is renamed: the application name is configuration,
+// not argv[0].
+func TestBinaryHelpKeepsName(t *testing.T) {
+	renamed := filepath.Join(t.TempDir(), "renamed")
+	if err := os.Symlink(bin, renamed); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(renamed, "--help")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("--help: %v (stderr %q)", err, &stderr)
+	}
+	if !strings.Contains(stdout.String(), "testharness - run testscript programs") {
+		t.Errorf("--help stdout = %q; want the application name", &stdout)
+	}
+	if strings.Contains(stdout.String(), "renamed") {
+		t.Errorf("--help stdout = %q; want no trace of the executable name", &stdout)
 	}
 }
 
@@ -163,4 +170,13 @@ func TestBinarySignalCancellation(t *testing.T) {
 		}
 	}
 	t.Errorf("subprocess %s survived the canceled run", child)
+}
+
+func writeScript(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "script.txtar")
+	if err := os.WriteFile(path, []byte(text), 0666); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

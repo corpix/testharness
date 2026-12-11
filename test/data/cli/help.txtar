@@ -14,11 +14,4 @@ self 0 config --help
 stdout 'defaults +print default configuration as YAML'
 stdout 'schema +print the configuration JSON Schema'
 cmp stderr empty
-
-# Help uses the application name even when the executable is renamed.
-symlink renamed -> $TESTHARNESS_UNDER_TEST
-exec ./renamed --help
-stdout 'testharness - run testscript programs'
-! stdout 'renamed'
-cmp stderr empty
 -- empty --
