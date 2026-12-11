@@ -20,7 +20,7 @@ func TestHelloSubcommand(t *testing.T) {
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	app.Stdout, app.Stderr = stdout, stderr
 
-	if err := app.Run(context.Background(), []string{"hello", "world"}); err != nil {
+	if err := app.Run(context.Background(), []string{"hello", "--", "world"}); err != nil {
 		t.Fatalf("hello: %v (stderr %q)", err, stderr.String())
 	}
 	// The script asserted its own output: the transcript shows both the echo
@@ -58,7 +58,7 @@ func TestHelloHostileName(t *testing.T) {
 	app.Stdout, app.Stderr = stdout, stderr
 
 	name := "o'brien\nstop\nexec sh -c 'echo injected'"
-	if err := app.Run(context.Background(), []string{"hello", name}); err != nil {
+	if err := app.Run(context.Background(), []string{"hello", "--", name}); err != nil {
 		t.Fatalf("hello: %v (stderr %q)", err, stderr.String())
 	}
 	// The name is data: no statement line of the injected text ran, and the

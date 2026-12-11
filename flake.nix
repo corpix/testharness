@@ -53,13 +53,12 @@
 
         checks =
           if pkgs.stdenv.hostPlatform.isLinux then
-            {
-              # one check per VM topology; test/nix/default.nix exports them
-              e2e = pkgs.callPackage ./test/nix {
+            lib.filterAttrs
+              (name: _: builtins.match "e2e(-.*)?" name != null)
+              (pkgs.callPackage ./test/nix {
                 inherit testharness;
                 root = ./.;
-              };
-            }.e2e
+              })
           else
             { };
 

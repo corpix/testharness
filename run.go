@@ -103,15 +103,18 @@ func (a *App) RunScript(ctx context.Context, run *Run) error {
 	// Teardown runs on its own goroutine as well: no cleanup executes on the
 	// script goroutine, whatever its thread ended up in. The state is idle
 	// once Execute returned, so tearing it down from another goroutine is
-	// safe.
+	// safe. Like the script goroutine, it reports even when a cleanup leaves
+	// through runtime.Goexit.
 	teardown := make(chan error, 1)
 	go func() {
+		err := errors.Errorf("%s: the teardown goroutine exited without returning", name)
+		defer func() { teardown <- err }()
 		defer func() {
 			if r := recover(); r != nil {
-				teardown <- errors.Errorf("%s: teardown panic: %v\n%s", name, r, debug.Stack())
+				err = errors.Errorf("%s: teardown panic: %v\n%s", name, r, debug.Stack())
 			}
 		}()
-		teardown <- state.CloseAndWait(log)
+		err = state.CloseAndWait(log)
 	}()
 	if closeErr := <-teardown; closeErr != nil {
 		err = stderrors.Join(err, closeErr)

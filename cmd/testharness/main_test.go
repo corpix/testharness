@@ -55,7 +55,7 @@ func run(t *testing.T, bound time.Duration, args ...string) (int, string, string
 func runIn(t *testing.T, bound time.Duration, privateDir string, env []string, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	childEnv := env
+	childEnv := append([]string(nil), env...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "TMPDIR=") {
 			childEnv = append(childEnv, kv)
