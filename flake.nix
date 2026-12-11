@@ -35,7 +35,7 @@
               || file.name == "go.sum"
               || file.name == "modules.txt"
             ) ./.)
-            (root + "/vendor"))
+            (./. + "/vendor"))
           (fs.unions [ ./test ./examples ]);
 
         testharness = buildGoModule {
