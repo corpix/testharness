@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
@@ -72,10 +73,12 @@ func hello(app *testharness.App) *testharness.Subcommand {
 			for i, j := 0, len(greeting)-1; i < j; i, j = i+1, j-1 {
 				greeting[i], greeting[j] = greeting[j], greeting[i]
 			}
-			script := &testharness.Archive{Comment: []byte(fmt.Sprintf(
-				"echo '%s'\nstdout '^%s$'\nreverse 'dlrow olleh'\nstdout '^hello world$'\n",
-				string(greeting), string(greeting),
-			))}
+			// The greeting travels through the environment, so a name with
+			// script metacharacters cannot change the program.
+			script := &testharness.Archive{Comment: []byte(
+				"echo $GREETING\nstdout '^" + regexp.QuoteMeta(string(greeting)) + "$'\n" +
+					"reverse 'dlrow olleh'\nstdout '^hello world$'\n",
+			)}
 			workdir, err := os.MkdirTemp("", "custom-hello-")
 			if err != nil {
 				return err
@@ -87,6 +90,7 @@ func hello(app *testharness.App) *testharness.Subcommand {
 				Name:    "hello.txtar",
 				Script:  script,
 				Workdir: workdir,
+				Environ: append(os.Environ(), "GREETING="+string(greeting)),
 				Log:     stdout,
 			}); err != nil {
 				return err
