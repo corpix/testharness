@@ -121,7 +121,7 @@ func run(inv *testscript.Invocation, dir string, enter enterFunc) (testscript.Ta
 	case len(raw) < 2:
 		return nil, testscript.ErrUsage
 	}
-	name := argText(raw[0])
+	name := inv.Args[0]
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/") {
 		// The name resolves below dir: one path element, no separators, no
 		// dot elements, no absolute paths.
@@ -133,7 +133,9 @@ func run(inv *testscript.Invocation, dir string, enter enterFunc) (testscript.Ta
 		call = testscript.Call{Block: block}
 	} else {
 		call = testscript.Call{
-			Name:          argText(raw[1]),
+			Name: inv.Args[1],
+			// The nested arguments stay as written: the invoked command
+			// expands them itself.
 			Args:          raw[2:],
 			Background:    inv.Background,
 			OperationName: inv.OperationName,
@@ -161,6 +163,8 @@ func run(inv *testscript.Invocation, dir string, enter enterFunc) (testscript.Ta
 		if errors.As(err, &entere) {
 			return nil, testscript.OperationFailed(entere.err)
 		}
+		// Everything else is the nested outcome, already classified and
+		// framed with the nested statement's location.
 		return nil, err
 	}
 	return nil, nil

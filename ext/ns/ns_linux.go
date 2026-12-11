@@ -3,6 +3,7 @@
 package ns
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 
@@ -50,8 +51,12 @@ func enterNamed(dir, name string, fn func() error) (err error) {
 			if !panicking {
 				// The body's outcome cannot be reported from a thread that
 				// never left the namespace: the restoration failure supersedes
-				// it. During a panic the panic value is the outcome to keep.
+				// it.
 				err = restoreError{rerr}
+			} else if r := recover(); r != nil {
+				// The panic unwinds: carry the restoration failure next to the
+				// panic value instead of dropping it.
+				panic(fmt.Errorf("%v; additionally, the original network namespace could not be restored: %v", r, rerr))
 			}
 			// No unlock: the thread is contaminated, and UnlockOSThread would
 			// return it to the pool for other goroutines.

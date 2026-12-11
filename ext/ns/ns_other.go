@@ -2,7 +2,7 @@
 
 package ns
 
-import "errors"
+import "git.tatikoma.dev/corpix/atlas/errors"
 
 // enterNamed never runs: network namespaces are a Linux feature, and the ns
 // command reports the mismatch as a command failure so scripts stay portable
