@@ -31,7 +31,7 @@ func runScript(t *testing.T, app *testharness.App, program string) (string, erro
 }
 
 func TestRegisterCommands(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 
 	reverse := testscript.Command(
 		testscript.CmdUsage{Summary: "print the reversed text", Args: "text..."},
@@ -43,7 +43,7 @@ func TestRegisterCommands(t *testing.T) {
 			out := string(text) + "\n"
 			return func(context.Context) (string, string, error) { return out, "", nil }, nil
 		})
-	if err := app.RegisterCommands(map[string]testharness.Cmd{"reverse": reverse}); err != nil {
+	if err := app.Engine().Register("reverse", reverse); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,15 +55,15 @@ func TestRegisterCommands(t *testing.T) {
 		t.Errorf("transcript = %q; want the reversed text", log)
 	}
 
-	if err := app.RegisterCommands(map[string]testharness.Cmd{"broken": nil}); err == nil {
+	if err := app.Engine().Register("broken", nil); err == nil {
 		t.Error("nil command registered without error")
 	}
 }
 
 func TestRegisterConds(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	cond := testscript.BoolCondition("always", true)
-	if err := app.RegisterConds(map[string]testharness.Cond{"always": cond}); err != nil {
+	if err := app.Engine().RegisterCond("always", cond); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +79,7 @@ func TestRegisterConds(t *testing.T) {
 }
 
 func TestEngineExposesRegistration(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	if app.Engine() == nil {
 		t.Fatal("Engine() is nil")
 	}
@@ -92,43 +92,27 @@ func TestEngineExposesRegistration(t *testing.T) {
 	}
 }
 
-func TestRegisterSubcommands(t *testing.T) {
-	app := testharness.New()
-	action := func(context.Context, *testharness.Subcommand) error { return nil }
-
-	first := &testharness.Subcommand{Name: "first", Action: action}
-	if err := app.RegisterSubcommands(first); err != nil {
-		t.Fatal(err)
-	}
+func TestSubcommandCollisions(t *testing.T) {
 	for _, dup := range []*testharness.Subcommand{
-		{Name: "first", Action: action},
-		{Name: "other", Aliases: []string{"first"}, Action: action},
+		{Name: "run"},
+		{Name: "other", Aliases: []string{"config"}},
+		{Name: "other", Aliases: []string{"other"}},
+		{},
+		nil,
 	} {
-		if err := app.RegisterSubcommands(dup); err == nil {
-			t.Errorf("RegisterSubcommands(%+v): duplicate accepted", dup)
+		cli := testharness.NewCLI(testharness.CLIOptions[testharness.Config]{
+			Subcommands: []func() *testharness.Subcommand{func() *testharness.Subcommand { return dup }},
+		})
+		if err := cli.Run(context.Background(), nil); err == nil {
+			t.Errorf("invalid command accepted: %+v", dup)
 		}
-	}
-	if err := app.RegisterSubcommands(nil); err == nil {
-		t.Error("nil subcommand accepted")
-	}
-	if err := app.RegisterSubcommands(&testharness.Subcommand{Action: action}); err == nil {
-		t.Error("unnamed subcommand accepted")
-	}
-
-	// The standard run subcommand stays first, consumer subcommands follow.
-	var names []string
-	for _, sub := range app.Cli.Commands {
-		names = append(names, sub.Name)
-	}
-	if len(names) != 2 || names[0] != "run" || names[1] != "first" {
-		t.Errorf("commands = %v; want [run first]", names)
 	}
 }
 
 // TestStandardToolboxPins that New registers enough of the engine defaults to
 // run a script with no setup: the toolbox is the application's baseline.
 func TestStandardToolbox(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	log, err := runScript(t, app, "mkdir dir\nexists dir\necho done\nstdout '^done$'\n")
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -140,24 +124,31 @@ func TestStandardToolbox(t *testing.T) {
 	}
 }
 
-// TestStdoutStderrDefaults pins the stream defaults: transcripts go to Stdout,
-// and Stderr stays quiet for a passing run.
-func TestStdoutStderrDefaults(t *testing.T) {
+func TestRunTranscriptWriter(t *testing.T) {
 	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	app := testharness.New()
-	app.Stdout, app.Stderr = stdout, stderr
+	app := newApp(t)
 
 	if err := app.RunScript(context.Background(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("echo hi\n")},
 		Workdir: t.TempDir(),
+		Log:     stdout,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(stdout.String(), "> echo hi") {
 		t.Errorf("stdout = %q; want the transcript", stdout.String())
 	}
-	if stderr.Len() != 0 {
-		t.Errorf("stderr = %q; want it empty", stderr.String())
+}
+
+func newApp(t *testing.T) *testharness.App {
+	t.Helper()
+	cfg, err := testharness.Defaults[testharness.Config]()
+	if err != nil {
+		t.Fatal(err)
 	}
+	app, err := testharness.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app
 }

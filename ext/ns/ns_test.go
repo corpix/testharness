@@ -31,7 +31,9 @@ type harness struct {
 	commands map[string]testscript.Cmd
 }
 
-func newHarness(t *testing.T, dir func() string, rec *recorder, enter enterFunc) *harness {
+const testDir = "/run/netns"
+
+func newHarness(t *testing.T, dir string, rec *recorder, enter enterFunc) *harness {
 	h := &harness{t: t, rec: rec, commands: map[string]testscript.Cmd{
 		"ns": newCommand(dir, enter),
 	}}
@@ -96,13 +98,11 @@ func (h *harness) run(program string) (string, error) {
 	return log.String(), execErr
 }
 
-// stubEnter records the transition and runs the body, unless it was told to
-// fail entering or restoring.
+// stubEnter records the transition and runs the body unless entry fails.
 type stubEnter struct {
 	rec      *recorder
 	failFor  string       // namespace name that fails to enter
 	failWith error        // the enter failure
-	restore  string       // namespace name whose restoration fails
 	body     func() error // the last body, for tests that run it themselves
 	entered  bool         // whether a body ran
 }
@@ -113,19 +113,12 @@ func (s *stubEnter) enter(dir, name string, fn func() error) error {
 		return enterError{s.failWith}
 	}
 	s.body = fn
-	if name == s.restore {
-		s.entered = true
-		if err := fn(); err != nil {
-			return err
-		}
-		return restoreError{errors.New("stubbed restoration failure")}
-	}
 	s.entered = true
 	return fn()
 }
 
 func TestCommandForms(t *testing.T) {
-	ok := func(s *stubEnter) *harness { return newHarness(t, Dir(DefaultDir), s.rec, s.enter) }
+	ok := func(s *stubEnter) *harness { return newHarness(t, testDir, s.rec, s.enter) }
 	stub := func() *stubEnter { return &stubEnter{rec: &recorder{}} }
 
 	t.Run("single command", func(t *testing.T) {
@@ -179,7 +172,7 @@ func TestCommandForms(t *testing.T) {
 // nested command expands them itself.
 func TestCommandForwardsRaw(t *testing.T) {
 	s := &stubEnter{rec: &recorder{}}
-	h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+	h := newHarness(t, testDir, s.rec, s.enter)
 	h.commands["env"] = testscript.Env()
 	h.probe("probe", nil)
 
@@ -196,7 +189,7 @@ func TestCommandForwardsRaw(t *testing.T) {
 // name travel through ns to the nested command.
 func TestCommandForwardsBackground(t *testing.T) {
 	s := &stubEnter{rec: &recorder{}}
-	h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+	h := newHarness(t, testDir, s.rec, s.enter)
 	done := make(chan struct{})
 	h.commands["cancel"] = testscript.Cancel()
 	h.commands["wait"] = testscript.Wait()
@@ -211,8 +204,8 @@ func TestCommandForwardsBackground(t *testing.T) {
 	default:
 		t.Error("the background operation never completed")
 	}
-	if !strings.Contains(log, "[ns] background operation worker is initiated inside namespace \"example\"") {
-		t.Errorf("log = %q; want the affinity note", log)
+	if !strings.Contains(log, "[background worker started]") || !strings.Contains(log, "[background worker completed] canceled") {
+		t.Errorf("log = %q; want the operation's start and completion", log)
 	}
 }
 
@@ -220,7 +213,7 @@ func TestCommandForwardsBackground(t *testing.T) {
 // the inner body runs inside the inner namespace.
 func TestCommandNestedTransition(t *testing.T) {
 	s := &stubEnter{rec: &recorder{}}
-	h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+	h := newHarness(t, testDir, s.rec, s.enter)
 	h.probe("probe", nil)
 
 	if _, err := h.run("ns a do\nns b probe\nend\n"); err != nil {
@@ -235,7 +228,7 @@ func TestCommandNestedTransition(t *testing.T) {
 func TestCommandOutcomeClassification(t *testing.T) {
 	t.Run("nested operation failure is negatable", func(t *testing.T) {
 		s := &stubEnter{rec: &recorder{}}
-		h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+		h := newHarness(t, testDir, s.rec, s.enter)
 		h.fail("boom", testscript.OperationFailed(errors.New("nested boom")))
 		if _, err := h.run("! ns example boom\n"); err != nil {
 			t.Errorf("execute: %v", err)
@@ -247,7 +240,7 @@ func TestCommandOutcomeClassification(t *testing.T) {
 
 	t.Run("nested assertion failure is negatable", func(t *testing.T) {
 		s := &stubEnter{rec: &recorder{}}
-		h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+		h := newHarness(t, testDir, s.rec, s.enter)
 		h.fail("nope", testscript.Assertion(errors.New("no match")))
 		if _, err := h.run("! ns example nope\n"); err != nil {
 			t.Errorf("execute: %v", err)
@@ -256,7 +249,7 @@ func TestCommandOutcomeClassification(t *testing.T) {
 
 	t.Run("nested terminal failure is not negatable", func(t *testing.T) {
 		s := &stubEnter{rec: &recorder{}}
-		h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+		h := newHarness(t, testDir, s.rec, s.enter)
 		h.fail("boom", errors.New("terminal boom"))
 		if _, err := h.run("! ns example boom\n"); err == nil || !strings.Contains(err.Error(), "terminal boom") {
 			t.Errorf("error = %v; want the terminal failure reported", err)
@@ -265,7 +258,7 @@ func TestCommandOutcomeClassification(t *testing.T) {
 
 	t.Run("enter failure is an operation failure", func(t *testing.T) {
 		s := &stubEnter{rec: &recorder{}, failFor: "missing", failWith: errors.New("open: gone")}
-		h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+		h := newHarness(t, testDir, s.rec, s.enter)
 		if _, err := h.run("! ns missing probe\n"); err != nil {
 			t.Errorf("execute: %v", err)
 		}
@@ -275,28 +268,13 @@ func TestCommandOutcomeClassification(t *testing.T) {
 		}
 	})
 
-	t.Run("restoration failure is terminal", func(t *testing.T) {
-		s := &stubEnter{rec: &recorder{}, restore: "example"}
-		h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
-		h.probe("probe", nil)
-		_, err := h.run("ns example probe\n")
-		if err == nil || !strings.Contains(err.Error(), "failed to restore the original network namespace") {
-			t.Fatalf("error = %v; want the restoration failure", err)
-		}
-		if errors.Is(err, testscript.ErrOperation) || errors.Is(err, testscript.ErrUsage) {
-			t.Errorf("error = %v; want it unclassified", err)
-		}
-		if !s.entered {
-			t.Error("the body did not run inside the transition")
-		}
-	})
 }
 
 // TestCommandStopPropagates pins that a control outcome inside the block ends
 // the script cleanly: ns is a modifier, not a supervisor.
 func TestCommandStopPropagates(t *testing.T) {
 	s := &stubEnter{rec: &recorder{}}
-	h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+	h := newHarness(t, testDir, s.rec, s.enter)
 	h.probe("probe", nil)
 
 	log, err := h.run("ns example do\nstop\nprobe unreachable\nend\nprobe also unreachable\n")
@@ -309,18 +287,15 @@ func TestCommandStopPropagates(t *testing.T) {
 }
 
 func TestCommands(t *testing.T) {
-	commands := Commands(Dir(DefaultDir))
+	commands := Commands(testDir)
 	if len(commands) != 1 || commands["ns"] == nil {
 		t.Fatalf("Commands() = %v; want one ns command", commands)
-	}
-	if DefaultDir != "/run/netns" {
-		t.Errorf("DefaultDir = %q; want the conventional directory", DefaultDir)
 	}
 }
 
 func TestProbeIsolation(t *testing.T) {
 	s := &stubEnter{rec: &recorder{}}
-	h := newHarness(t, Dir(DefaultDir), s.rec, s.enter)
+	h := newHarness(t, testDir, s.rec, s.enter)
 	h.probe("probe", nil)
 	log, err := h.run("probe hello\n")
 	if err != nil {
@@ -331,7 +306,7 @@ func TestProbeIsolation(t *testing.T) {
 	}
 
 	s2 := &stubEnter{rec: &recorder{}}
-	h2 := newHarness(t, Dir(DefaultDir), s2.rec, s2.enter)
+	h2 := newHarness(t, testDir, s2.rec, s2.enter)
 	h2.probe("probe", nil)
 	log2, err2 := h2.run("ns example probe hello\n")
 	if err2 != nil {

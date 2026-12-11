@@ -24,8 +24,8 @@ func TestCLIPassFailStatuses(t *testing.T) {
 	passing := writeScript(t, "# pass\n\necho 'hello, world'\nstdout '^hello, world$'\n")
 	if code, stdout, stderr := run(t, time.Minute, harness, "run", passing); code != 0 {
 		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	} else if strings.Contains(stdout, "> echo") {
-		t.Errorf("stdout = %q; want a silent passing script", stdout)
+	} else if !strings.HasPrefix(stdout, "PASS ") || strings.Contains(stdout, "> echo") {
+		t.Errorf("stdout = %q; want only the passing summary", stdout)
 	} else if stderr != "" {
 		t.Errorf("stderr = %q; want it empty", stderr)
 	}
@@ -35,8 +35,8 @@ func TestCLIPassFailStatuses(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("exit status %d; want 1", code)
 	}
-	if !strings.Contains(stdout, "> exec false") {
-		t.Errorf("stdout = %q; want the failing section", stdout)
+	if stdout != "" || !strings.Contains(stderr, "> exec false") {
+		t.Errorf("stdout = %q, stderr = %q; want the failing section on stderr", stdout, stderr)
 	}
 	if !strings.Contains(stderr, filepath.Base(failing)) {
 		t.Errorf("stderr = %q; want the diagnostic", stderr)
@@ -46,7 +46,7 @@ func TestCLIPassFailStatuses(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("exit status %d; want 2", code)
 	}
-	if !strings.Contains(stderr, "exactly one script") {
+	if !strings.Contains(stderr, "exactly one SCRIPT") {
 		t.Errorf("stderr = %q; want the usage diagnostic", stderr)
 	}
 }

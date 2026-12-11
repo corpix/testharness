@@ -39,7 +39,7 @@
           };
           # updated whenever go.mod or go.sum changes; a mismatching build
           # reports the expected hash
-          vendorHash = "sha256-EbY2rNomf2VveGWxo+GFq0rAfXo0rojlz8z2GNmmYVQ=";
+          vendorHash = "sha256-LFxeM2/LmLvRFBui6qdqeuQJtl+satx2Fw5Y7H5AeBA=";
           subPackages = [ "cmd/testharness" ];
           doCheck = false;
           meta.mainProgram = "testharness";

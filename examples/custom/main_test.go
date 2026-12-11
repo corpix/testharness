@@ -16,9 +16,8 @@ import (
 )
 
 func TestHelloSubcommand(t *testing.T) {
-	app := newApp()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-	app.Stdout, app.Stderr = stdout, stderr
+	app := newCLI(stdout, stderr)
 
 	if err := app.Run(context.Background(), []string{"hello", "--", "world"}); err != nil {
 		t.Fatalf("hello: %v (stderr %q)", err, stderr.String())
@@ -31,7 +30,6 @@ func TestHelloSubcommand(t *testing.T) {
 }
 
 func TestRunStandardAndCustom(t *testing.T) {
-	app := newApp()
 	dir := t.TempDir()
 	script := filepath.Join(dir, "mixed.txtar")
 	text := "reverse 'standard and custom'\nstdout '^motsuc dna dradnats$'\n"
@@ -40,8 +38,8 @@ func TestRunStandardAndCustom(t *testing.T) {
 	}
 
 	stdout := &bytes.Buffer{}
-	app.Stdout = stdout
-	if err := app.Run(context.Background(), []string{"run", "-C", dir, script}); err != nil {
+	app := newCLI(stdout, nil)
+	if err := app.Run(context.Background(), []string{"run", "-v", "-C", dir, script}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	// Standard engine commands (stdout) matched the custom command's output.
@@ -53,9 +51,8 @@ func TestRunStandardAndCustom(t *testing.T) {
 // TestHelloHostileName pins that the name cannot change the script: quotes
 // and newlines ride through the environment as data.
 func TestHelloHostileName(t *testing.T) {
-	app := newApp()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-	app.Stdout, app.Stderr = stdout, stderr
+	app := newCLI(stdout, stderr)
 
 	name := "o'brien\nstop\nexec sh -c 'echo injected'"
 	if err := app.Run(context.Background(), []string{"hello", "--", name}); err != nil {
@@ -72,7 +69,7 @@ func TestHelloHostileName(t *testing.T) {
 }
 
 func TestHelloUsage(t *testing.T) {
-	app := newApp()
+	app := newCLI(nil, nil)
 	err := app.Run(context.Background(), []string{"hello"})
 	var coded *testharness.StatusError
 	if err == nil || !errors.As(err, &coded) || coded.Status != testharness.StatusUsage {

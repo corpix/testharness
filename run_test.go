@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,46 @@ import (
 	"git.tatikoma.dev/corpix/testscript"
 	"golang.org/x/tools/txtar"
 )
+
+func TestRunScriptReportsGoexitDuringExecutionAndTeardown(t *testing.T) {
+	app := newApp(t)
+	command := testscript.Command(testharness.CmdUsage{}, func(inv *testharness.Invocation) (testharness.Task, error) {
+		return nil, inv.InScope(func(scope *testharness.Scope) error {
+			return scope.OnCleanup(func(context.Context) error {
+				runtime.Goexit()
+				return nil
+			})
+		})
+	})
+	if err := app.Engine().Register("exit_thread", command); err != nil {
+		t.Fatal(err)
+	}
+	err := app.RunScript(t.Context(), &testharness.Run{
+		Script:  &testharness.Archive{Comment: []byte("exit_thread\n")},
+		Workdir: t.TempDir(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "execution goroutine exited") ||
+		!strings.Contains(err.Error(), "teardown goroutine exited") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRunScriptCanShareInitializedApp(t *testing.T) {
+	app := newApp(t)
+	for _, failuresOnly := range []bool{false, true} {
+		t.Run(map[bool]string{false: "full", true: "failures-only"}[failuresOnly], func(t *testing.T) {
+			t.Parallel()
+			var log bytes.Buffer
+			err := app.RunScript(t.Context(), &testharness.Run{
+				Script:  &testharness.Archive{Comment: []byte("echo shared\n")},
+				Workdir: t.TempDir(), Log: &log, FailuresOnly: failuresOnly,
+			})
+			if err != nil || (log.Len() == 0) != failuresOnly {
+				t.Errorf("log=%q, error=%v", &log, err)
+			}
+		})
+	}
+}
 
 // hang is the engine tests' stand-in for a long-running command: its task
 // signals readiness on started, blocks until the context is canceled, and
@@ -32,7 +73,7 @@ func hang(started, done chan struct{}) testharness.Cmd {
 }
 
 func TestRunScriptPassAndFail(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	stdout := &bytes.Buffer{}
 
 	if err := app.RunScript(context.Background(), &testharness.Run{
@@ -67,9 +108,11 @@ func TestRunScriptPassAndFail(t *testing.T) {
 }
 
 func TestRunScriptTeardownJoinsOperations(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	started, done := make(chan struct{}, 1), make(chan struct{}, 1)
-	app.RegisterCommands(map[string]testharness.Cmd{"hang": hang(started, done)})
+	if err := app.Engine().Register("hang", hang(started, done)); err != nil {
+		t.Fatal(err)
+	}
 
 	// The script cancels the operation but does not wait for it: teardown
 	// joins what the script left behind, and the script still passes.
@@ -94,9 +137,11 @@ func TestRunScriptTeardownJoinsOperations(t *testing.T) {
 }
 
 func TestRunScriptCancellation(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	started, done := make(chan struct{}, 2), make(chan struct{}, 2)
-	app.RegisterCommands(map[string]testharness.Cmd{"hang": hang(started, done)})
+	if err := app.Engine().Register("hang", hang(started, done)); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 1)
@@ -133,13 +178,15 @@ func TestRunScriptCancellation(t *testing.T) {
 }
 
 func TestRunScriptPanicIsAnError(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	boom := testscript.Command(
 		testscript.CmdUsage{Summary: "panic in the foreground"},
 		func(*testscript.Invocation) (testscript.Task, error) {
 			panic("body explosion")
 		})
-	app.RegisterCommands(map[string]testharness.Cmd{"boom": boom})
+	if err := app.Engine().Register("boom", boom); err != nil {
+		t.Fatal(err)
+	}
 
 	stdout := &bytes.Buffer{}
 	err := app.RunScript(context.Background(), &testharness.Run{
@@ -159,7 +206,7 @@ func TestRunScriptPanicIsAnError(t *testing.T) {
 }
 
 func TestRunScriptEnvironment(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	log := &strings.Builder{}
 	err := app.RunScript(context.Background(), &testharness.Run{
 		Script: &testharness.Archive{Comment: []byte(
@@ -180,7 +227,7 @@ func TestRunScriptEnvironment(t *testing.T) {
 }
 
 func TestRunScriptValidation(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	if err := app.RunScript(context.Background(), nil); err == nil {
 		t.Error("nil run accepted")
 	}
@@ -202,7 +249,7 @@ func TestRunScriptValidation(t *testing.T) {
 // TestRunScriptFixtures pins the archive contract: the archive's files are
 // extracted into the working directory before execution.
 func TestRunScriptFixtures(t *testing.T) {
-	app := testharness.New()
+	app := newApp(t)
 	err := app.RunScript(context.Background(), &testharness.Run{
 		Script: &testharness.Archive{
 			Comment: []byte("cmp data expected\n"),

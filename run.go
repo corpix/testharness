@@ -12,13 +12,7 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
-	"golang.org/x/tools/txtar"
 )
-
-// An Archive is a script archive: its comment is the program and its files are
-// fixtures extracted into the working directory. Plain script files parse as
-// archives with no files.
-type Archive = txtar.Archive
 
 // A Run describes one script execution.
 type Run struct {
@@ -37,9 +31,11 @@ type Run struct {
 	// the process environment. WORK is set to Workdir.
 	Environ []string
 
-	// Log receives the execution transcript. Nil means the application's
-	// stdout. Verbosity is engine configuration, see Engine.Quiet.
+	// Log receives the script and teardown transcript. Nil discards it.
 	Log io.Writer
+
+	// FailuresOnly omits the transcript of successful sections and teardown.
+	FailuresOnly bool
 }
 
 // RunScript executes one script against the application's engine and tears the
@@ -48,94 +44,96 @@ type Run struct {
 // operations are canceled and joined and root cleanups run on every path,
 // panics included. A failing script returns its classified error; a panicking
 // command returns an error carrying the panic value and stack.
-//
-// The script runs on a goroutine of its own: a script that could not restore
-// its namespace leaves that goroutine's thread locked inside the foreign
-// namespace, and when the run ends the goroutine exits and the runtime
-// retires the thread, so nothing continues contaminated.
 func (a *App) RunScript(ctx context.Context, run *Run) error {
+	_, err := a.runScript(ctx, run)
+	return err
+}
+
+func (a *App) runScript(ctx context.Context, run *Run) (testscript.Execution, error) {
+	var execution testscript.Execution
 	if run == nil {
-		return errors.New("RunScript: nil run")
+		return execution, errors.New("RunScript: nil run")
 	}
 	name := run.Name
 	if name == "" {
 		name = "script"
 	}
 	if run.Script == nil {
-		return errors.Errorf("%s: no script", name)
+		return execution, errors.Errorf("%s: no script", name)
 	}
 	if run.Workdir == "" {
-		return errors.Errorf("%s: no working directory", name)
+		return execution, errors.Errorf("%s: no working directory", name)
 	}
 	workdir, err := filepath.Abs(run.Workdir)
 	if err != nil {
-		return errors.Errorf("%s: %w", name, err)
+		return execution, errors.Errorf("%s: %w", name, err)
 	}
 	info, err := os.Stat(workdir)
 	if err != nil {
-		return errors.Errorf("%s: %w", name, err)
+		return execution, errors.Errorf("%s: %w", name, err)
 	}
 	if !info.IsDir() {
-		return errors.Errorf("%s: %s is not a directory", name, workdir)
+		return execution, errors.Errorf("%s: %s is not a directory", name, workdir)
 	}
 
 	state, err := testscript.NewState(ctx, workdir, run.Environ)
 	if err != nil {
-		return errors.Errorf("%s: %w", name, err)
+		return execution, errors.Errorf("%s: %w", name, err)
 	}
 
 	log := run.Log
 	if log == nil {
-		log = a.Stdout
+		log = io.Discard
 	}
 
-	// The state is handed over to the script goroutine before it starts and
-	// taken back after the run finished, so it stays single-goroutine. The
-	// worker reports even when a handler leaves through runtime.Goexit.
-	execErr := make(chan error, 1)
+	// One worker owns the state through teardown and protects the caller
+	// against runtime.Goexit in an extension.
+	done := make(chan error, 1)
 	go func() {
-		err := errors.Errorf("%s: the script goroutine exited without returning", name)
-		defer func() { execErr <- err }()
-		err = a.runState(state, name, run.Script, log)
-	}()
-	err = <-execErr
-
-	// Teardown runs on its own goroutine as well: no cleanup executes on the
-	// script goroutine, whatever its thread ended up in. The state is idle
-	// once Execute returned, so tearing it down from another goroutine is
-	// safe. Like the script goroutine, it reports even when a cleanup leaves
-	// through runtime.Goexit.
-	teardown := make(chan error, 1)
-	go func() {
-		err := errors.Errorf("%s: the teardown goroutine exited without returning", name)
-		defer func() { teardown <- err }()
+		var scriptErr, closeErr error
+		var closeLog bytes.Buffer
 		defer func() {
-			if r := recover(); r != nil {
-				err = errors.Errorf("%s: teardown panic: %v\n%s", name, r, debug.Stack())
+			done <- stderrors.Join(scriptErr, closeErr)
+		}()
+		defer func() {
+			if run.FailuresOnly && closeErr != nil {
+				var logErr error
+				defer func() { closeErr = stderrors.Join(closeErr, logErr) }()
+				runPhase(&logErr, name, "teardown transcript", func() error {
+					_, err := closeLog.WriteTo(log)
+					return err
+				})
 			}
 		}()
-		err = state.CloseAndWait(log)
+		defer func() {
+			writer := log
+			if run.FailuresOnly {
+				writer = &closeLog
+			}
+			runPhase(&closeErr, name, "teardown", func() error { return state.CloseAndWait(writer) })
+		}()
+		runPhase(&scriptErr, name, "execution", func() (err error) {
+			if err := state.Setenv("WORK", workdir); err != nil {
+				return errors.Errorf("%s: %w", name, err)
+			}
+			if err := state.ExtractFiles(run.Script); err != nil {
+				return errors.Errorf("%s: %w", name, err)
+			}
+			execution, err = a.engine.ExecuteWith(state, name, bufio.NewReader(bytes.NewReader(run.Script.Comment)),
+				testscript.ExecuteOptions{Log: log, FailuresOnly: run.FailuresOnly})
+			return err
+		})
 	}()
-	if closeErr := <-teardown; closeErr != nil {
-		err = stderrors.Join(err, closeErr)
-	}
-	return err
+	err = <-done
+	return execution, err
 }
 
-// runState extracts the archive's files and runs the program, converting a
-// handler panic into an error: a panic is a programming defect, and the
-// transcript and teardown still have to happen.
-func (a *App) runState(state *State, name string, script *Archive, log io.Writer) (err error) {
+func runPhase(result *error, name, phase string, fn func() error) {
+	*result = errors.Errorf("%s: %s goroutine exited without returning", name, phase)
 	defer func() {
 		if r := recover(); r != nil {
-			err = errors.Errorf("%s: panic: %v\n%s", name, r, debug.Stack())
+			*result = errors.Errorf("%s: %s panic: %v\n%s", name, phase, r, debug.Stack())
 		}
 	}()
-	if err := state.Setenv("WORK", state.Getwd()); err != nil {
-		return errors.Errorf("%s: %w", name, err)
-	}
-	if err := state.ExtractFiles(script); err != nil {
-		return errors.Errorf("%s: %w", name, err)
-	}
-	return a.engine.Execute(state, name, bufio.NewReader(bytes.NewReader(script.Comment)), log)
+	*result = fn()
 }

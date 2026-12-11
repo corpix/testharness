@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -71,7 +72,7 @@ type integrationHarness struct {
 }
 
 func newIntegrationHarness(t *testing.T, dir string) *integrationHarness {
-	ih := &integrationHarness{h: newHarness(t, func() string { return dir }, &recorder{}, enterNamed)}
+	ih := &integrationHarness{h: newHarness(t, dir, &recorder{}, enterNamed)}
 	ih.h.commands["probe"] = testscript.Command(
 		testscript.CmdUsage{Summary: "record the calling thread's namespace", Args: "[note]", Async: true},
 		func(inv *testscript.Invocation) (testscript.Task, error) {
@@ -404,60 +405,64 @@ wait
 // its operations. The runner goroutine keeps the contaminated thread locked,
 // so this test restores it manually and must stay last in the file.
 func TestNSRestoreFailureIsTerminal(t *testing.T) {
-	testns.Require(t)
-	dir := testns.Named(t, "example")
-
-	prev, err := net.GetNs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer prev.Close()
-
-	real := setns
-	var restores int
-	setns = func(h net.NsHandle) error {
-		if restores == 0 {
-			// Entering succeeds; restoring does not.
-			restores++
-			return net.SetNs(h)
+	const child = "TESTHARNESS_NS_RESTORE_CHILD"
+	if mode := os.Getenv(child); mode != "" {
+		dir := os.Getenv("TESTHARNESS_NS_RESTORE_DIR")
+		if err := os.Symlink("/proc/self/ns/net", filepath.Join(dir, "example")); err != nil {
+			t.Fatal(err)
 		}
-		return syscall.EPERM
-	}
-	defer func() {
-		setns = real
-		// Production code never runs again on the contaminated thread: the
-		// harness tears the execution down on another goroutine and reports
-		// the terminal error. The test restores its own thread to keep the
-		// rest of the suite unaffected.
-		if rerr := net.SetNs(prev); rerr != nil {
-			t.Fatalf("restore the test thread: %v", rerr)
+		// Fail the inner restore and never perform the outer restore. Fake
+		// the syscall so the failure policy is tested without privileges.
+		var calls int
+		setns = func(net.NsHandle) error {
+			calls++
+			if calls == 3 {
+				return syscall.EPERM
+			}
+			return nil
 		}
-	}()
-
-	ih := newIntegrationHarness(t, dir)
-	done := make(chan struct{}, 1)
-	ih.h.commands["hang"] = testscript.Command(
-		testscript.CmdUsage{Summary: "block until canceled", Async: true},
-		func(inv *testscript.Invocation) (testscript.Task, error) {
-			return func(ctx context.Context) (string, string, error) {
-				<-ctx.Done()
-				done <- struct{}{}
-				return "", "", ctx.Err()
-			}, nil
+		h := newHarness(t, dir, &recorder{}, enterNamed)
+		h.commands["wrap"] = testscript.Command(testscript.CmdUsage{Block: "body"}, func(inv *testscript.Invocation) (testscript.Task, error) {
+			defer fmt.Println("outer defer ran")
+			err := inv.InScope(func(scope *testscript.Scope) error {
+				scope.OnCleanup(func(context.Context) error {
+					fmt.Println("scope cleanup ran")
+					return nil
+				})
+				result := scope.Invoke(testscript.Call{Block: inv.Block()})
+				fmt.Println("outer handler continued")
+				return result.Err
+			})
+			return nil, err
 		})
-
-	// The background operation is still running when the restoration fails:
-	// the script stops terminally and the harness tears it down elsewhere.
-	_, runErr := ih.run("hang &worker\nns example probe\n")
-	if runErr == nil || !strings.Contains(runErr.Error(), "failed to restore the original network namespace") {
-		t.Fatalf("error = %v; want the restoration failure", runErr)
+		h.commands["body"] = testscript.Command(testscript.CmdUsage{}, func(*testscript.Invocation) (testscript.Task, error) {
+			fmt.Println("nested body ran")
+			if mode == "panic" {
+				panic("body panic")
+			}
+			return nil, testscript.OperationFailed(errors.New("body failed"))
+		})
+		_, err := h.run("ns example do\nwrap do\n! ns example body\nend\nend\n")
+		t.Fatalf("execution returned: %v", err)
 	}
-	if strings.Contains(runErr.Error(), "operation failed") {
-		t.Errorf("error = %v; want it terminal", runErr)
-	}
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("teardown did not join the background operation")
+	for _, mode := range []string{"error", "panic"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestNSRestoreFailureIsTerminal$")
+			cmd.Env = append(os.Environ(), child+"="+mode, "TESTHARNESS_NS_RESTORE_DIR="+t.TempDir())
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+				t.Fatalf("exit: %v\n%s", err, out)
+			}
+			text := string(out)
+			if !strings.HasPrefix(text, "nested body ran\n") ||
+				strings.Count(text, "fatal: failed to restore") != 1 ||
+				strings.Contains(text, "continued") || strings.Contains(text, "cleanup ran") ||
+				strings.Contains(text, "outer defer") || strings.Contains(text, "execution returned") {
+				t.Fatalf("unexpected output:\n%s", text)
+			}
+		})
 	}
 }

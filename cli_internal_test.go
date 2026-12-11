@@ -14,8 +14,6 @@ import (
 )
 
 func TestStatusMapping(t *testing.T) {
-	app := &App{}
-
 	scriptFailure := &CommandError{Op: "exec", Err: &exec.ExitError{}}
 
 	tests := []struct {
@@ -30,12 +28,13 @@ func TestStatusMapping(t *testing.T) {
 		{"interrupt", context.Canceled, syscall.SIGINT, 130},
 		{"terminated", context.Canceled, syscall.SIGTERM, 143},
 		{"interrupted failure", errors.New("boom"), syscall.SIGINT, 130},
+		{"interrupted cooperative return", nil, syscall.SIGINT, 130},
 		{"script failure with child exit", scriptFailure, nil, StatusFailure},
 		{"subprocess exit error", &exec.ExitError{}, nil, StatusFailure},
 		{"framework exit coder", cli.Exit("help topic", 3), nil, StatusFailure},
 	}
 	for _, tc := range tests {
-		if got := app.status(tc.err, tc.sig); got != tc.want {
+		if got := exitStatus(tc.err, tc.sig); got != tc.want {
 			t.Errorf("%s: status = %d; want %d", tc.name, got, tc.want)
 		}
 	}

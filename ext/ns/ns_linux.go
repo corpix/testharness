@@ -3,12 +3,13 @@
 package ns
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 
 	"github.com/vishvananda/netns"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/atlas/net"
 )
 
@@ -20,11 +21,9 @@ var setns = net.SetNs
 // original namespace when fn returns, on success, failure, cancellation and
 // panic alike.
 //
-// A thread whose original namespace cannot be restored stays locked inside the
-// foreign one: the guard reports restoreError and must not run again on that
-// goroutine. The runtime retires the thread when the goroutine exits, and no
-// other goroutine ever runs on it meanwhile.
-func enterNamed(dir, name string, fn func() error) (err error) {
+// Restoration failure must not unwind: even deferred scope cleanup could
+// touch services inside the wrong namespace.
+func enterNamed(dir, name string, fn func() error) error {
 	target, err := netns.GetFromPath(filepath.Join(dir, name))
 	if err != nil {
 		return enterError{err}
@@ -45,27 +44,13 @@ func enterNamed(dir, name string, fn func() error) (err error) {
 		return enterError{err}
 	}
 
-	panicking := true
 	defer func() {
 		if rerr := setns(prev); rerr != nil {
-			if !panicking {
-				// The body's outcome cannot be reported from a thread that
-				// never left the namespace: the restoration failure supersedes
-				// it.
-				err = restoreError{rerr}
-			} else if r := recover(); r != nil {
-				// The panic unwinds: carry the restoration failure next to the
-				// panic value instead of dropping it.
-				panic(errors.Errorf("%v; additionally, the original network namespace could not be restored: %w", r, restoreError{rerr}))
-			}
-			// No unlock: the thread is contaminated, and UnlockOSThread would
-			// return it to the pool for other goroutines.
-			return
+			fmt.Fprintf(os.Stderr, "testharness: fatal: failed to restore the previous network namespace after %q: %v\n", name, rerr)
+			os.Exit(1)
 		}
 		runtime.UnlockOSThread()
 	}()
 
-	err = fn()
-	panicking = false
-	return err
+	return fn()
 }

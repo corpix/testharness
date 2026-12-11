@@ -2,118 +2,113 @@ package testharness
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
+	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"github.com/urfave/cli/v3"
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/tools/txtar"
-
-	"git.tatikoma.dev/corpix/testharness/ext/ns"
 )
 
-// Exit statuses of the standard application.
 const (
-	// StatusPass reports a script that passed, including one that ended in a
-	// clean stop.
-	StatusPass = 0
-	// StatusFailure reports a script that failed, a panicking command, or a
-	// failed teardown.
+	StatusPass    = 0
 	StatusFailure = 1
-	// StatusUsage reports an invocation error: nothing executed.
-	StatusUsage = 2
+	StatusUsage   = 2
 )
 
-// Run dispatches args through the application's CLI. It is the library-level
-// entry point: unlike Main it installs no signal handling and does not exit the
-// process. args are the arguments after the program name, as in os.Args[1:].
-// Help, usage and diagnostic writers follow Stdout and Stderr at call time.
-func (a *App) Run(ctx context.Context, args []string) error {
-	name := a.Cli.Name
-	if name == "" {
-		name = filepath.Base(os.Args[0])
+// CLIOptions configures a distribution. Subcommand factories must return new
+// command trees so each invocation starts with fresh flags.
+type CLIOptions[C any] struct {
+	Validate    func(*C) error
+	Configure   func(*App, *C) error
+	Subcommands []func() *Subcommand
+	Stdout      io.Writer
+	Stderr      io.Writer
+}
+
+// CLI is the process-facing application. Each dispatch constructs its own
+// command tree and initializes an App only for execution actions.
+type CLI struct {
+	root   func() (*Subcommand, error)
+	stderr io.Writer
+}
+
+// NewCLI builds a CLI for a typed distribution. The standard distribution
+// uses CLIOptions[Config]{}. A custom C embeds Config with yaml:",inline".
+func NewCLI[C interface{ StandardConfig() Config }](opts CLIOptions[C]) *CLI {
+	if opts.Stdout == nil {
+		opts.Stdout = os.Stdout
 	}
-	a.Cli.Writer = a.Stdout
-	a.Cli.ErrWriter = a.Stderr
-	return a.Cli.Run(ctx, append([]string{name}, args...))
+	if opts.Stderr == nil {
+		opts.Stderr = os.Stderr
+	}
+	opts.Subcommands = append([]func() *Subcommand(nil), opts.Subcommands...)
+	return &CLI{stderr: opts.Stderr, root: func() (*Subcommand, error) {
+		return cliRoot(opts)
+	}}
 }
 
-// Main runs the application as a process: it installs SIGINT and SIGTERM
-// handling, dispatches os.Args through the CLI, writes diagnostics to Stderr
-// and exits with the mapped status. Main never returns.
-//
-// The first signal cancels the run and restores default handling, so a second
-// signal kills the process even when teardown is stuck. The exit status is
-// StatusPass on success, StatusUsage when the invocation is wrong and nothing
-// executed, 128 plus the signal number when a signal interrupted the run, and
-// StatusFailure for everything else.
-func (a *App) Main() {
-	os.Exit(a.main(os.Args[1:]))
+// Run dispatches args (excluding the executable name), without installing
+// signal handlers or exiting the process.
+func (c *CLI) Run(ctx context.Context, args []string) error {
+	root, err := c.root()
+	if err != nil {
+		return err
+	}
+	return root.Run(ctx, append([]string{root.Name}, args...))
 }
 
-// main is Main without the exit, for tests.
-func (a *App) main(args []string) (status int) {
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
+// Main handles process signals, writes diagnostics, and exits.
+func (c *CLI) Main() { os.Exit(c.main(os.Args[1:])) }
 
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigs)
+func (c *CLI) main(args []string) int {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	dispatchDone := make(chan struct{})
 	interrupted := make(chan os.Signal, 1)
 	go func() {
+		var sig os.Signal
 		select {
-		case sig := <-sigs:
-			interrupted <- sig
-			// Restore default handling: a second signal kills the process even
-			// when teardown is stuck.
-			signal.Stop(sigs)
-			stop()
-		case <-ctx.Done():
+		case sig = <-signals:
+			// Restore default handling before notifying the action.
+			signal.Stop(signals)
+			cancel()
+		case <-dispatchDone:
 		}
+		interrupted <- sig
 	}()
 
-	err := a.Run(ctx, args)
-
-	var sig os.Signal
-	select {
-	case sig = <-interrupted:
-	default:
+	err := c.Run(ctx, args)
+	close(dispatchDone)
+	sig := <-interrupted
+	var rendered *renderedFailure
+	if err != nil && !errors.As(err, &rendered) {
+		fmt.Fprintf(consoleText{c.stderr}, "testharness: %v\n", err)
 	}
-	if err != nil {
-		fmt.Fprintf(a.Stderr, "%s: %v\n", a.name(), err)
-	}
-	return a.status(err, sig)
+	return exitStatus(err, sig)
 }
 
-// name is the program name diagnostics carry. urfave fills Cli.Name during
-// Run; before that, the executable's base name is used.
-func (a *App) name() string {
-	if a.Cli.Name != "" {
-		return a.Cli.Name
+func exitStatus(err error, sig os.Signal) int {
+	if s, ok := sig.(syscall.Signal); ok {
+		return 128 + int(s)
 	}
-	return filepath.Base(os.Args[0])
-}
-
-// status maps a Run outcome to a process exit status: nil passes, a StatusError
-// carries its own status, an interrupted run exits 128 plus the signal number
-// whatever its outcome, and every other failure exits 1. A script failure
-// keeps StatusFailure even when its cause is a subprocess exit: the child's
-// status is the script's business, not the process's. Subcommands select a
-// status with Exit, not with urfave's ExitCoder: a framework exit error is an
-// ordinary failure here.
-func (a *App) status(err error, sig os.Signal) int {
 	if err == nil {
 		return StatusPass
 	}
-	if sig != nil {
-		if s, ok := sig.(syscall.Signal); ok {
-			return 128 + int(s)
-		}
+	var rendered *renderedFailure
+	if errors.As(err, &rendered) {
+		return StatusFailure
 	}
 	var coded *StatusError
 	if errors.As(err, &coded) {
@@ -122,104 +117,252 @@ func (a *App) status(err error, sig os.Signal) int {
 	return StatusFailure
 }
 
-// rootAction runs when no subcommand matched: a bare invocation shows the
-// help, an unknown command is an invocation error.
-func (a *App) rootAction(ctx context.Context, cmd *Subcommand) error {
-	if args := cmd.Args(); args.Present() {
-		return Exit(errors.Errorf("unknown command %q", args.First()), StatusUsage)
-	}
-	return cli.ShowRootCommandHelp(cmd)
+type appKey struct{}
+
+// AppFromContext returns the configured application in a CLI action.
+func AppFromContext(ctx context.Context) (*App, bool) {
+	app, ok := ctx.Value(appKey{}).(*App)
+	return app, ok
 }
 
-// onUsageError reports flag mistakes with urfave's default wording and the
-// invocation-error status.
-func onUsageError(ctx context.Context, cmd *Subcommand, err error, subcommand bool) error {
-	fmt.Fprintf(cmd.Root().ErrWriter, "Incorrect Usage: %s\n\n", err.Error())
-	if subcommand {
-		_ = cli.ShowSubcommandHelp(cmd)
-	} else {
-		_ = cli.ShowRootCommandHelp(cmd)
+func cliRoot[C interface{ StandardConfig() Config }](opts CLIOptions[C]) (*Subcommand, error) {
+	resolve := func(cmd *Subcommand, useFile bool) (C, error) {
+		cfg, err := Defaults[C]()
+		if err != nil {
+			return cfg, err
+		}
+		if useFile {
+			if err := loadConfig(cmd.String("config"), cmd.IsSet("config"), &cfg); err != nil {
+				return cfg, Exit(err, StatusUsage)
+			}
+		}
+		err = cfg.StandardConfig().NS.Validate()
+		if err == nil && opts.Validate != nil {
+			err = opts.Validate(&cfg)
+		}
+		if err != nil {
+			if !useFile {
+				return cfg, errors.Errorf("configuration defaults: %w", err)
+			}
+			path := "testharness.yaml"
+			if cmd.IsSet("config") {
+				path = cmd.String("config")
+			}
+			return cfg, Exit(errors.Errorf("%s: %w", path, err), StatusUsage)
+		}
+		return cfg, nil
 	}
-	return Exit(err, StatusUsage)
+	initialize := func(ctx context.Context, cmd *Subcommand) (context.Context, error) {
+		cfg, err := resolve(cmd, true)
+		if err != nil {
+			return ctx, err
+		}
+		app, err := New(cfg.StandardConfig())
+		if err != nil {
+			return ctx, err
+		}
+		if opts.Configure != nil {
+			if err := opts.Configure(app, &cfg); err != nil {
+				return ctx, err
+			}
+		}
+		return context.WithValue(ctx, appKey{}, app), nil
+	}
+	root := &Subcommand{
+		Name: "testharness", Usage: "run testscript programs",
+		Flags:  []Flag{&cli.StringFlag{Name: "config", Aliases: []string{"c"}, TakesFile: true, Usage: "load configuration from `PATH`"}},
+		Writer: opts.Stdout, ErrWriter: opts.Stderr,
+		HideHelpCommand: true, Action: helpOrUnknown, OnUsageError: usageError,
+		ExitErrHandler: func(context.Context, *Subcommand, error) {},
+		Commands:       []*Subcommand{runCommand(initialize), configCommand(resolve)},
+	}
+	names := map[string]bool{"run": true, "config": true}
+	for _, factory := range opts.Subcommands {
+		if factory == nil {
+			return nil, errors.New("nil subcommand factory")
+		}
+		cmd := factory()
+		if cmd == nil {
+			return nil, errors.New("nil CLI subcommand")
+		}
+		for _, name := range append([]string{cmd.Name}, cmd.Aliases...) {
+			if name == "" || names[name] {
+				return nil, errors.Errorf("empty or duplicate CLI subcommand name %q", name)
+			}
+			names[name] = true
+		}
+		bindActions(cmd, initialize)
+		root.Commands = append(root.Commands, cmd)
+	}
+	return root, nil
 }
 
-// runCommand returns the standard run subcommand.
-func (a *App) runCommand() *Subcommand {
+func bindActions(cmd *Subcommand, initialize cli.BeforeFunc) {
+	cmd.HideHelpCommand = true
+	if cmd.OnUsageError == nil {
+		cmd.OnUsageError = usageError
+	}
+	if action := cmd.Action; action != nil {
+		cmd.Action = func(ctx context.Context, cmd *Subcommand) error {
+			ctx, err := initialize(ctx, cmd)
+			if err != nil {
+				return err
+			}
+			return action(ctx, cmd)
+		}
+	}
+	for _, child := range cmd.Commands {
+		bindActions(child, initialize)
+	}
+}
+
+func helpOrUnknown(ctx context.Context, cmd *Subcommand) error {
+	if cmd.Args().Present() {
+		return usageError(ctx, cmd, errors.Errorf("unknown command %q", cmd.Args().First()), cmd != cmd.Root())
+	}
+	if cmd == cmd.Root() {
+		return cli.ShowRootCommandHelp(cmd)
+	}
+	return cli.ShowSubcommandHelp(cmd)
+}
+
+func usageError(_ context.Context, cmd *Subcommand, err error, _ bool) error {
+	return Exit(errors.Errorf("%w (see %s --help)", err, cmd.FullName()), StatusUsage)
+}
+
+func runCommand(initialize cli.BeforeFunc) *Subcommand {
 	return &Subcommand{
-		Name:      "run",
-		Usage:     "execute a script",
-		ArgsUsage: "script",
+		Name: "run", Usage: "execute a script", ArgsUsage: "SCRIPT",
+		HideHelpCommand: true, OnUsageError: usageError,
 		Flags: []Flag{
-			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "print the transcript of passing sections"},
-			&cli.StringFlag{Name: "workdir", Aliases: []string{"C"}, Usage: "run in the directory (default: a temporary directory, removed afterwards)"},
+			&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "stream the execution transcript"},
+			&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Usage: "show failure diagnostics only"},
+			&cli.StringFlag{Name: "workdir", Aliases: []string{"C"}, TakesFile: true, Usage: "use existing `DIR` instead of a temporary directory"},
 			&cli.BoolFlag{Name: "work", Usage: "print the working directory and keep it"},
-			&cli.StringFlag{Name: "netns-dir", Value: ns.DefaultDir, Usage: "directory the ns command resolves named network namespaces in"},
 		},
-		OnUsageError: onUsageError,
-		Action:       a.runAction,
+		Action: func(ctx context.Context, cmd *Subcommand) error {
+			if cmd.Args().Len() != 1 {
+				return usageError(ctx, cmd, errors.New("run requires exactly one SCRIPT"), true)
+			}
+			if cmd.Bool("verbose") && cmd.Bool("quiet") {
+				return usageError(ctx, cmd, errors.New("--verbose and --quiet cannot be combined"), true)
+			}
+			ctx, err := initialize(ctx, cmd)
+			if err != nil {
+				return err
+			}
+			return runAction(ctx, cmd)
+		},
 	}
 }
 
-// runAction executes one script file: a txtar archive whose comment is the
-// program and whose files are fixtures extracted into the working directory.
-// The archive is the script format regardless of the file's extension.
-func (a *App) runAction(ctx context.Context, cmd *Subcommand) (err error) {
-	args := cmd.Args()
-	if args.Len() != 1 {
-		return Exit(errors.New("run takes exactly one script"), StatusUsage)
+func configCommand[C any](resolve func(*Subcommand, bool) (C, error)) *Subcommand {
+	group := &Subcommand{
+		Name: "config", Usage: "inspect or validate configuration",
+		HideHelpCommand: true, OnUsageError: usageError, Action: helpOrUnknown,
 	}
-	name := args.Get(0)
+	for _, spec := range []struct {
+		name, usage string
+	}{
+		{"show", "print effective configuration as YAML"},
+		{"defaults", "print default configuration as YAML"},
+		{"validate", "validate the selected configuration"},
+		{"schema", "print the configuration JSON Schema"},
+	} {
+		group.Commands = append(group.Commands, &Subcommand{
+			Name: spec.name, Usage: spec.usage, HideHelpCommand: true, OnUsageError: usageError,
+			Action: func(ctx context.Context, cmd *Subcommand) error {
+				if cmd.Args().Present() {
+					return usageError(ctx, cmd, errors.New("unexpected positional arguments"), true)
+				}
+				w := cmd.Root().Writer
+				if spec.name == "schema" {
+					var cfg C
+					schema, err := configSchema(cfg)
+					if err != nil {
+						return err
+					}
+					enc := json.NewEncoder(w)
+					enc.SetIndent("", "  ")
+					return enc.Encode(schema)
+				}
+				cfg, err := resolve(cmd, spec.name != "defaults")
+				if err != nil || spec.name == "validate" {
+					return err
+				}
+				enc := yaml.NewEncoder(w)
+				enc.SetIndent(2)
+				return stderrors.Join(enc.Encode(cfg), enc.Close())
+			},
+		})
+	}
+	return group
+}
+
+func runAction(ctx context.Context, cmd *Subcommand) error {
+	name := cmd.Args().First()
 	archive, err := txtar.ParseFile(name)
 	if err != nil {
 		return Exit(err, StatusUsage)
 	}
 
 	workdir := cmd.String("workdir")
-	if workdir != "" {
-		if err := checkDir(workdir); err != nil {
+	if cmd.IsSet("workdir") {
+		info, err := os.Stat(workdir)
+		if err != nil {
 			return Exit(err, StatusUsage)
 		}
-	}
-	keep := cmd.Bool("work")
-	created := false
-	if workdir == "" {
-		if workdir, err = os.MkdirTemp("", "testharness-"); err != nil {
+		if !info.IsDir() {
+			return Exit(errors.Errorf("%s is not a directory", workdir), StatusUsage)
+		}
+	} else {
+		workdir, err = os.MkdirTemp("", "testharness-")
+		if err != nil {
 			return err
 		}
-		created = true
 	}
-	if keep {
-		fmt.Fprintf(a.Stderr, "WORK=%s\n", workdir)
-	} else if created {
-		defer func() {
-			if rmErr := os.RemoveAll(workdir); rmErr != nil {
-				err = stderrors.Join(err, errors.Errorf("remove working directory %s: %w", workdir, rmErr))
-			}
-		}()
+	stdout, stderr := cmd.Root().Writer, cmd.Root().ErrWriter
+	if cmd.Bool("work") {
+		if _, err := fmt.Fprintf(consoleText{stderr}, "WORK=%s\n", workdir); err != nil {
+			return err
+		}
 	}
 
-	// Verbosity is engine configuration: a passing script is silent unless
-	// asked otherwise.
-	a.engine.Quiet = !cmd.Bool("verbose")
-
-	a.NetNSDir = cmd.String("netns-dir")
-
-	return a.RunScript(ctx, &Run{
-		Name:    name,
-		Script:  archive,
-		Workdir: workdir,
-		Log:     a.Stdout,
+	verbose := cmd.Bool("verbose")
+	log := stderr
+	if verbose {
+		log = stdout
+	}
+	app, _ := AppFromContext(ctx)
+	start := time.Now()
+	result, runErr := app.runScript(ctx, &Run{
+		Name: name, Script: archive, Workdir: workdir,
+		Log: consoleText{log}, FailuresOnly: !verbose,
 	})
+	if !cmd.IsSet("workdir") && !cmd.Bool("work") {
+		if err := os.RemoveAll(workdir); err != nil {
+			runErr = stderrors.Join(runErr, errors.Errorf("remove working directory %s: %w", workdir, err))
+		}
+	}
+	elapsed := time.Since(start)
+	if runErr != nil {
+		if writeErr := printResult(stderr, "FAIL", name, elapsed, runErr.Error()); writeErr != nil {
+			return Exit(stderrors.Join(runErr, writeErr), StatusFailure)
+		}
+		return &renderedFailure{cause: runErr}
+	}
+	if cmd.Bool("quiet") {
+		return nil
+	}
+	if result.Skipped {
+		return printResult(stdout, "SKIP", name, elapsed, "")
+	}
+	return printResult(stdout, "PASS", name, elapsed, result.Reason)
 }
 
-// checkDir reports whether dir is an existing directory.
-func checkDir(dir string) error {
-	info, err := os.Stat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return errors.Errorf("%s is not a directory", dir)
-	}
-	return nil
-}
+// renderedFailure has already been reported to stderr. Its own status
+// overrides status errors returned by extension commands.
+type renderedFailure struct{ cause error }
+
+func (f *renderedFailure) Error() string { return f.cause.Error() }
+func (f *renderedFailure) Unwrap() error { return f.cause }

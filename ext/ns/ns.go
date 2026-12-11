@@ -7,9 +7,9 @@
 // is locked for the duration, so the nested command, foreground tasks, block
 // bodies and scope cleanups all execute inside the namespace on one thread.
 // The original namespace is restored when the nested invocation returns,
-// fails, is canceled or panics. If restoration fails, the error is terminal
-// and the thread stays locked inside the namespace until the goroutine exits;
-// the harness tears the execution down away from that thread.
+// fails, is canceled or panics. If restoration fails, the guard prints a
+// fatal diagnostic to process stderr and exits with status 1 before outer
+// handlers or cleanups can run on the contaminated thread.
 //
 // Background: a background statement through ns binds its initiation. A
 // subprocess started by exec inherits the namespace, so
@@ -29,27 +29,11 @@
 package ns
 
 import (
-	"fmt"
 	"strings"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
 )
-
-// DefaultDir is the conventional directory of named network namespaces, the
-// one ip netns populates.
-const DefaultDir = "/run/netns"
-
-// A restoreError reports that the calling thread's original namespace could
-// not be restored. It is terminal: no expectation absorbs it, and execution
-// must not continue on that thread.
-type restoreError struct{ err error }
-
-func (e restoreError) Error() string {
-	return fmt.Sprintf("failed to restore the original network namespace: %v: the thread stays inside the foreign namespace and locked", e.err)
-}
-
-func (e restoreError) Unwrap() error { return e.err }
 
 // An enterError reports that the namespace could not be resolved or entered.
 type enterError struct{ err error }
@@ -60,36 +44,30 @@ func (e enterError) Unwrap() error { return e.err }
 
 // The namespace transition: it runs fn inside the named namespace below dir on
 // the calling goroutine and restores the original namespace afterwards, on
-// every path. Guard failures are enterError and restoreError; fn's error is
-// returned as it is.
+// every path. Entry failures return enterError; fn's error is unchanged.
 type enterFunc func(dir, name string, fn func() error) error
 
-// Dir returns a constant namespace directory source for Commands and Command.
-func Dir(dir string) func() string {
-	return func() string { return dir }
-}
-
-// Commands returns the ns script commands resolving named namespaces below the
-// directory dir reports at each run.
-func Commands(dir func() string) map[string]testscript.Cmd {
+// Commands returns the ns script commands resolving names below dir.
+func Commands(dir string) map[string]testscript.Cmd {
 	return map[string]testscript.Cmd{"ns": Command(dir)}
 }
 
-// Command returns the ns script command: it resolves name below the directory
-// dir reports, enters it on the calling goroutine, and invokes the nested
+// Command returns the ns script command: it resolves the name below dir,
+// enters it on the calling goroutine, and invokes the nested
 // command or block there.
-func Command(dir func() string) testscript.Cmd {
+func Command(dir string) testscript.Cmd {
 	return newCommand(dir, enterNamed)
 }
 
 // newCommand builds the ns command around a transition, which is a seam for
 // tests.
-func newCommand(dir func() string, enter enterFunc) testscript.Cmd {
+func newCommand(dir string, enter enterFunc) testscript.Cmd {
 	return testscript.Command(
 		testscript.CmdUsage{
-			Summary: "run a command or a block inside a named network namespace",
-			Args:    "name [command [args...]]",
-			Block:   "<action...>",
+			Summary:   "run a command or a block inside a named network namespace",
+			Args:      "name [command [args...]]",
+			Block:     "<action...>",
+			Delegates: true,
 			Detail: []string{
 				"Resolves name below the namespace directory and enters it on the calling goroutine: the nested command, foreground tasks, block bodies and scope cleanups run inside the namespace on one operating thread.",
 				"The original namespace is restored when the nested invocation returns, fails, is canceled, or panics.",
@@ -99,7 +77,7 @@ func newCommand(dir func() string, enter enterFunc) testscript.Cmd {
 			},
 		},
 		func(inv *testscript.Invocation) (testscript.Task, error) {
-			return run(inv, dir(), enter)
+			return run(inv, dir, enter)
 		})
 }
 
@@ -141,21 +119,10 @@ func run(inv *testscript.Invocation, dir string, enter enterFunc) (testscript.Ta
 			OperationName: inv.OperationName,
 		}
 	}
-	if inv.Background {
-		op := inv.OperationName
-		if op == "" {
-			op = "<anonymous>"
-		}
-		inv.State.Logf("[ns] background operation %s is initiated inside namespace %q: its task, if any, runs outside it\n", op, name)
-	}
-
 	if err := enter(dir, name, func() error {
 		return inv.Invoke(call).Err
 	}); err != nil {
 		switch e := err.(type) {
-		case restoreError:
-			// Terminal: returned as it is, absorbing the nested outcome.
-			return nil, e
 		case enterError:
 			// Entering failed: the command ran and could not, which an
 			// expectation may cover.

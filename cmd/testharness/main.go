@@ -8,5 +8,5 @@ import (
 )
 
 func main() {
-	testharness.New().Main()
+	testharness.NewCLI(testharness.CLIOptions[testharness.Config]{}).Main()
 }

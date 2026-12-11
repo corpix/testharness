@@ -55,7 +55,7 @@ func run(t *testing.T, bound time.Duration, args ...string) (int, string, string
 func runIn(t *testing.T, bound time.Duration, privateDir string, env []string, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	childEnv := append([]string(nil), env...)
+	var childEnv []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "TMPDIR=") {
 			childEnv = append(childEnv, kv)
@@ -121,14 +121,14 @@ func TestBinaryUsageErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"bogus"}, `unknown command "bogus"`},
-		{[]string{"run"}, "exactly one script"},
+		{[]string{"run"}, "exactly one SCRIPT"},
 		{[]string{"run", filepath.Join(t.TempDir(), "missing.txtar")}, "no such file"},
 	} {
 		code, _, stderr := run(t, 30*time.Second, tc.args...)
 		if code != 2 {
 			t.Errorf("%v: exit status %d; want 2", tc.args, code)
 		}
-		if !strings.Contains(stderr, "testharness:") || !strings.Contains(stderr, tc.want) {
+		if strings.Count(stderr, "testharness:") != 1 || !strings.Contains(stderr, tc.want) {
 			t.Errorf("%v: stderr = %q; want the diagnostic %q", tc.args, stderr, tc.want)
 		}
 	}
@@ -140,9 +140,8 @@ func TestBinaryRunPassAndFail(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit status %d (stderr %q)", code, stderr)
 	}
-	// Quiet: a passing script keeps its section headers and nothing else.
-	if !strings.Contains(stdout, "# hello (") || strings.Contains(stdout, "> echo") {
-		t.Errorf("stdout = %q; want the section header only", stdout)
+	if !strings.HasPrefix(stdout, "PASS "+passing+" (") || strings.Contains(stdout, "> echo") || stderr != "" {
+		t.Errorf("stdout = %q, stderr = %q; want the summary only", stdout, stderr)
 	}
 
 	code, stdout, stderr = run(t, 30*time.Second, "run", "-v", passing)
@@ -154,12 +153,12 @@ func TestBinaryRunPassAndFail(t *testing.T) {
 	}
 
 	failing := writeScript(t, "# fail\n\nexec false\n")
-	code, stdout, _ = run(t, 30*time.Second, "run", failing)
+	code, stdout, stderr = run(t, 30*time.Second, "run", failing)
 	if code != 1 {
 		t.Fatalf("exit status %d; want 1", code)
 	}
-	if !strings.Contains(stdout, "> exec false") {
-		t.Errorf("stdout = %q; want the failing section", stdout)
+	if stdout != "" || !strings.Contains(stderr, "> exec false") || !strings.Contains(stderr, "FAIL "+failing) {
+		t.Errorf("stdout = %q, stderr = %q; want the failing section and summary on stderr", stdout, stderr)
 	}
 }
 
