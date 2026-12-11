@@ -8,6 +8,7 @@ package cli
 import (
 	"bytes"
 	"encoding"
+	"encoding/json"
 	"io"
 	"math"
 	"os"
@@ -20,23 +21,23 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-func loadConfig[C any](path string, explicit bool, cfg *C) error {
+func loadConfig[C any](path string, explicit bool, cfg *C) (bool, error) {
 	if !explicit {
 		path = "testharness.yaml"
 	} else if path == "" {
-		return errors.New("--config requires a nonempty path")
+		return false, errors.New("--config requires a nonempty path")
 	}
 	data, err := os.ReadFile(path)
 	if !explicit && errors.Is(err, os.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := decodeConfig(data, cfg); err != nil {
-		return errors.Errorf("%s: %w", path, err)
+		return false, errors.Errorf("%s: %w", path, err)
 	}
-	return nil
+	return true, nil
 }
 
 func decodeConfig(data []byte, cfg any) error {
@@ -218,7 +219,7 @@ func hasOption(opts []string, want string) bool {
 // across inline embeds are rejected here instead of panicking inside the
 // YAML decoder.
 func validateConfigShape(t reflect.Type, path string, depth int) error {
-	if _, err := configKeys(t, map[string]string{}, path, depth); err != nil {
+	if _, err := configKeys(t, map[string]string{}, path, depth, false); err != nil {
 		return err
 	}
 	return nil
@@ -227,7 +228,7 @@ func validateConfigShape(t reflect.Type, path string, depth int) error {
 // configKeys walks one configuration type, collecting the YAML keys its
 // struct level decodes. Nested structs, slices, and maps get their own key
 // namespaces; inline embeds share the enclosing struct's.
-func configKeys(t reflect.Type, keys map[string]string, path string, depth int) (map[string]string, error) {
+func configKeys(t reflect.Type, keys map[string]string, path string, depth int, enclosingDefault bool) (map[string]string, error) {
 	// The bound holds at the top of every step, so a cycle through slices,
 	// maps, or struct fields terminates, not only one through pointers.
 	if depth > 16 {
@@ -289,7 +290,10 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int) 
 					// and schema section would not apply: the three must agree.
 					return nil, errors.Errorf("configuration field %s: embedded sections must be exported types", at)
 				}
-				if _, err := configKeys(field.Type, keys, path, depth+1); err != nil {
+				if _, present := field.Tag.Lookup("default"); present {
+					return nil, errors.Errorf("configuration field %s: declare defaults on the fields of the inline section", at)
+				}
+				if _, err := configKeys(field.Type, keys, path, depth+1, enclosingDefault); err != nil {
 					return nil, err
 				}
 				continue
@@ -304,12 +308,21 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int) 
 				return nil, errors.Errorf("configuration fields %s and %s both decode as %q", prev, at, name)
 			}
 			keys[name] = at
-			if _, err := configKeys(field.Type, map[string]string{}, at, depth+1); err != nil {
+			_, hasDefault := field.Tag.Lookup("default")
+			if enclosingDefault && hasDefault {
+				// Applying defaults below a JSON default can overwrite an
+				// explicit zero in the literal with the descendant's tag.
+				return nil, errors.Errorf("configuration field %s: an enclosing field already declares a default", at)
+			}
+			if _, err := configKeys(field.Type, map[string]string{}, at, depth+1, enclosingDefault || hasDefault); err != nil {
 				return nil, err
+			}
+			if err := validateDefaultTag(field); err != nil {
+				return nil, errors.Errorf("configuration field %s: %w", at, err)
 			}
 		}
 	case reflect.Slice:
-		if _, err := configKeys(t.Elem(), map[string]string{}, path+"[]", depth+1); err != nil {
+		if _, err := configKeys(t.Elem(), map[string]string{}, path+"[]", depth+1, enclosingDefault); err != nil {
 			return nil, err
 		}
 	case reflect.Map:
@@ -319,7 +332,7 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int) 
 		if unsupportedDecoding(t.Key()) {
 			return nil, errors.Errorf("configuration map %s uses a key type with unsupported decoding hooks", path)
 		}
-		if _, err := configKeys(t.Elem(), map[string]string{}, path+"{}", depth+1); err != nil {
+		if _, err := configKeys(t.Elem(), map[string]string{}, path+"{}", depth+1, enclosingDefault); err != nil {
 			return nil, err
 		}
 	case reflect.String, reflect.Bool,
@@ -332,6 +345,46 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int) 
 	return keys, nil
 }
 
+// The defaults library can ignore malformed scalars and errors under
+// pointers. Check tags against the same typed JSON literals the schema uses.
+func validateDefaultTag(field reflect.StructField) error {
+	tag, present := field.Tag.Lookup("default")
+	if !present {
+		return nil
+	}
+	t := field.Type
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if tag == "-" || (tag == "" && field.Type.Kind() != reflect.String) {
+		return errors.Errorf("invalid default %q; omit the tag for no default", tag)
+	}
+	if t.Kind() == reflect.String {
+		return nil
+	}
+	if strings.TrimSpace(tag) != tag || tag == "null" {
+		return errors.Errorf("invalid default %q; expected a non-null JSON literal", tag)
+	}
+	typed := reflect.New(t)
+	if err := json.Unmarshal([]byte(tag), typed.Interface()); err != nil {
+		return errors.Errorf("invalid default %q: %w", tag, err)
+	}
+	switch t.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Struct:
+		// JSON decoding alone silently coerces null into scalar zero values
+		// and ignores unknown struct keys. The YAML loader enforces the
+		// collection and field shape exposed by the schema.
+		decoded := reflect.New(t)
+		if err := decodeConfig([]byte(tag), decoded.Interface()); err != nil {
+			return errors.Errorf("invalid default %q: %w", tag, err)
+		}
+		if !reflect.DeepEqual(typed.Elem().Interface(), decoded.Elem().Interface()) {
+			return errors.Errorf("invalid default %q; JSON and YAML decode it differently", tag)
+		}
+	}
+	return nil
+}
+
 func configSchema(cfg any) (jsonschema.Schema, error) {
 	var reflector jsonschema.Reflector
 	schema, err := reflector.Reflect(cfg, jsonschema.PropertyNameTag("yaml"),
@@ -341,6 +394,22 @@ func configSchema(cfg any) (jsonschema.Schema, error) {
 				p.Schema.AdditionalProperties = &jsonschema.SchemaOrBool{TypeBoolean: &closed}
 			}
 			return false, nil
+		}),
+		jsonschema.InterceptProp(func(p jsonschema.InterceptPropParams) error {
+			tag, present := p.Field.Tag.Lookup("default")
+			if !p.Processed || !present {
+				return nil
+			}
+			t := p.Field.Type
+			for t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+			if t.Kind() != reflect.String {
+				// The tag has passed typed validation. Retain its exact
+				// JSON instead of rounding large integers through float64.
+				p.PropertySchema.WithDefault(json.RawMessage(tag))
+			}
+			return nil
 		}),
 		jsonschema.InterceptNullability(func(p jsonschema.InterceptNullabilityParams) {
 			if p.Type.Kind() == reflect.Pointer {

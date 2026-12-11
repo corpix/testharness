@@ -188,6 +188,38 @@ func TestQuietShowsTeardownFailure(t *testing.T) {
 	}
 }
 
+func TestIncompleteShutdownKeepsWorkdir(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	path := filepath.Join(dir, "script.txtar")
+	write(t, path, "stuck &worker\n-- input.txt --\nresource\n")
+	release := make(chan struct{})
+	defer close(release)
+	var workdir string
+	var stdout, stderr bytes.Buffer
+	app := cli.New(cli.Options[testharness.Config]{
+		Stdout: &stdout, Stderr: &stderr,
+		Configure: func(app *testharness.App, _ *testharness.Config) error {
+			return app.Engine().Register("stuck", testscript.Command(testharness.CmdUsage{Async: true}, func(inv *testscript.Invocation) (testharness.Task, error) {
+				workdir = inv.State.Getwd()
+				inv.State.ShutdownTimeout = 20 * time.Millisecond
+				return func(context.Context) (string, string, error) {
+					<-release
+					return "", "", nil
+				}, nil
+			}))
+		},
+	})
+	err := app.Run(t.Context(), []string{"run", path})
+	if !errors.Is(err, testscript.ErrShutdownIncomplete) || stdout.Len() != 0 ||
+		!strings.Contains(stderr.String(), "WORK="+workdir+" (retained after incomplete shutdown)") {
+		t.Errorf("stdout=%q stderr=%q error=%v", &stdout, &stderr, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(workdir, "input.txt")); err != nil || string(data) != "resource\n" {
+		t.Errorf("working file while task is active = %q, %v", data, err)
+	}
+}
+
 func TestRunHelp(t *testing.T) {
 	// A bare invocation shows the help and passes.
 	stdout, stderr, err := inProcess(t)
@@ -251,7 +283,7 @@ func TestRunUsageErrors(t *testing.T) {
 	}
 
 	stdout, stderr, err := inProcess(t, "run", "-nope")
-	if err == nil || !strings.Contains(err.Error(), "testharness run --help") {
+	if err == nil || !strings.Contains(err.Error(), "flag provided but not defined") {
 		t.Fatal("unknown flag accepted")
 	}
 	if stdout.Len() != 0 || stderr.Len() != 0 {

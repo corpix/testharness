@@ -9,6 +9,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	stderrors "errors"
@@ -22,6 +23,7 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testscript"
 	urfave "github.com/urfave/cli/v3"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/tools/txtar"
@@ -145,7 +147,12 @@ func (c *CLI) main(args []string) int {
 	sig := <-interrupted
 	var rendered *renderedFailure
 	if err != nil && !errors.As(err, &rendered) {
-		fmt.Fprintf(consoleText{c.stderr}, "testharness: %v\n", err)
+		w := consoleText{c.stderr}
+		fmt.Fprintf(w, "testharness: %v\n", err)
+		var usage *usageDiagnostic
+		if errors.As(err, &usage) {
+			fmt.Fprintf(w, "\n%s", usage.help)
+		}
 	}
 	return exitStatus(err, sig)
 }
@@ -184,29 +191,38 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 	if err := validateConfigShape(shape, "", 0); err != nil {
 		return nil, err
 	}
+	validate := func(cfg *C) error {
+		if err := (*cfg).StandardConfig().NS.Validate(); err != nil {
+			return err
+		}
+		if opts.Validate != nil {
+			return opts.Validate(cfg)
+		}
+		return nil
+	}
 	resolve := func(cmd *Subcommand, useFile bool) (C, error) {
 		cfg, err := testharness.Defaults[C]()
 		if err != nil {
-			return cfg, err
+			return cfg, errors.Errorf("configuration defaults: %w", err)
 		}
-		if useFile {
-			if err := loadConfig(cmd.String("config"), cmd.IsSet("config"), &cfg); err != nil {
-				return cfg, Exit(err, StatusUsage)
-			}
+		if err := validate(&cfg); err != nil {
+			return cfg, errors.Errorf("configuration defaults: %w", err)
 		}
-		err = cfg.StandardConfig().NS.Validate()
-		if err == nil && opts.Validate != nil {
-			err = opts.Validate(&cfg)
+		if !useFile {
+			return cfg, nil
 		}
+		path, explicit := cmd.String("config"), cmd.IsSet("config")
+		loaded, err := loadConfig(path, explicit, &cfg)
 		if err != nil {
-			if !useFile {
-				return cfg, errors.Errorf("configuration defaults: %w", err)
+			return cfg, usageError(cmd, err, false)
+		}
+		if loaded {
+			if err := validate(&cfg); err != nil {
+				if !explicit {
+					path = "testharness.yaml"
+				}
+				return cfg, usageError(cmd, errors.Errorf("%s: %w", path, err), false)
 			}
-			path := "testharness.yaml"
-			if cmd.IsSet("config") {
-				path = cmd.String("config")
-			}
-			return cfg, Exit(errors.Errorf("%s: %w", path, err), StatusUsage)
 		}
 		return cfg, nil
 	}
@@ -230,7 +246,7 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 		Name: "testharness", Usage: "run testscript programs",
 		Flags:  []Flag{&urfave.StringFlag{Name: "config", Aliases: []string{"c"}, TakesFile: true, Usage: "load configuration from `PATH`"}},
 		Writer: opts.Stdout, ErrWriter: opts.Stderr,
-		HideHelpCommand: true, Action: helpOrUnknown, OnUsageError: usageError,
+		HideHelpCommand: true, Action: helpOrUnknown, OnUsageError: onUsageError,
 		ExitErrHandler: func(context.Context, *Subcommand, error) {},
 		Commands:       []*Subcommand{runCommand(initialize), configCommand(resolve)},
 	}
@@ -258,7 +274,7 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 func bindActions(cmd *Subcommand, initialize urfave.BeforeFunc) {
 	cmd.HideHelpCommand = true
 	if cmd.OnUsageError == nil {
-		cmd.OnUsageError = usageError
+		cmd.OnUsageError = onUsageError
 	}
 	if action := cmd.Action; action != nil {
 		cmd.Action = func(ctx context.Context, cmd *Subcommand) error {
@@ -274,25 +290,58 @@ func bindActions(cmd *Subcommand, initialize urfave.BeforeFunc) {
 	}
 }
 
-func helpOrUnknown(ctx context.Context, cmd *Subcommand) error {
+func helpOrUnknown(_ context.Context, cmd *Subcommand) error {
 	if cmd.Args().Present() {
-		return usageError(ctx, cmd, errors.Errorf("unknown command %q", cmd.Args().First()), cmd != cmd.Root())
+		return usageError(cmd, errors.Errorf("unknown command %q", cmd.Args().First()), true)
 	}
+	return showHelp(cmd)
+}
+
+func showHelp(cmd *Subcommand) error {
 	if cmd == cmd.Root() {
 		return urfave.ShowRootCommandHelp(cmd)
+	}
+	if len(cmd.VisibleCommands()) == 0 {
+		return urfave.ShowCommandHelp(context.Background(), cmd.Lineage()[1], cmd.Name)
 	}
 	return urfave.ShowSubcommandHelp(cmd)
 }
 
-func usageError(_ context.Context, cmd *Subcommand, err error, _ bool) error {
-	return Exit(errors.Errorf("%w (see %s --help)", err, cmd.FullName()), StatusUsage)
+type usageDiagnostic struct {
+	error
+	help string
+}
+
+func (e *usageDiagnostic) Unwrap() error { return e.error }
+
+// urfave supplies whether the failing command is a subcommand, which is not
+// the policy decision about whether to include help in the diagnostic.
+func onUsageError(_ context.Context, cmd *Subcommand, err error, _ bool) error {
+	return usageError(cmd, err, true)
+}
+
+func usageError(cmd *Subcommand, err error, includeHelp bool) error {
+	if !includeHelp {
+		return Exit(err, StatusUsage)
+	}
+	// Capture the same help that --help displays. Run returns it with the
+	// failure and Main sends it to stderr after the diagnostic.
+	var help bytes.Buffer
+	root := cmd.Root()
+	writer := root.Writer
+	root.Writer = &help
+	defer func() { root.Writer = writer }()
+	if helpErr := showHelp(cmd); helpErr != nil {
+		return Exit(stderrors.Join(err, helpErr), StatusUsage)
+	}
+	return Exit(&usageDiagnostic{error: err, help: help.String()}, StatusUsage)
 }
 
 func runCommand(initialize urfave.BeforeFunc) *Subcommand {
 	return &Subcommand{
 		Name: "run", Usage: "execute a script", ArgsUsage: "SCRIPT",
 		Description:     "Executes one txtar script. --verbose and --quiet are mutually exclusive.",
-		HideHelpCommand: true, OnUsageError: usageError,
+		HideHelpCommand: true, OnUsageError: onUsageError,
 		Flags: []Flag{
 			&urfave.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "stream the execution transcript"},
 			&urfave.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Usage: "show failure diagnostics only"},
@@ -301,10 +350,10 @@ func runCommand(initialize urfave.BeforeFunc) *Subcommand {
 		},
 		Action: func(ctx context.Context, cmd *Subcommand) error {
 			if cmd.Args().Len() != 1 {
-				return usageError(ctx, cmd, errors.New("run requires exactly one SCRIPT"), true)
+				return usageError(cmd, errors.New("run requires exactly one SCRIPT"), true)
 			}
 			if cmd.Bool("verbose") && cmd.Bool("quiet") {
-				return usageError(ctx, cmd, errors.New("--verbose and --quiet cannot be combined"), true)
+				return usageError(cmd, errors.New("--verbose and --quiet cannot be combined"), true)
 			}
 			ctx, err := initialize(ctx, cmd)
 			if err != nil {
@@ -318,7 +367,7 @@ func runCommand(initialize urfave.BeforeFunc) *Subcommand {
 func configCommand[C any](resolve func(*Subcommand, bool) (C, error)) *Subcommand {
 	group := &Subcommand{
 		Name: "config", Usage: "inspect or validate configuration",
-		HideHelpCommand: true, OnUsageError: usageError, Action: helpOrUnknown,
+		HideHelpCommand: true, OnUsageError: onUsageError, Action: helpOrUnknown,
 	}
 	for _, spec := range []struct {
 		name, usage string
@@ -329,14 +378,17 @@ func configCommand[C any](resolve func(*Subcommand, bool) (C, error)) *Subcomman
 		{"schema", "print the configuration JSON Schema"},
 	} {
 		group.Commands = append(group.Commands, &Subcommand{
-			Name: spec.name, Usage: spec.usage, HideHelpCommand: true, OnUsageError: usageError,
-			Action: func(ctx context.Context, cmd *Subcommand) error {
+			Name: spec.name, Usage: spec.usage, HideHelpCommand: true, OnUsageError: onUsageError,
+			Action: func(_ context.Context, cmd *Subcommand) error {
 				if cmd.Args().Present() {
-					return usageError(ctx, cmd, errors.New("unexpected positional arguments"), true)
+					return usageError(cmd, errors.New("unexpected positional arguments"), true)
 				}
 				w := cmd.Root().Writer
 				if spec.name == "schema" {
-					var cfg C
+					cfg, err := resolve(cmd, false)
+					if err != nil {
+						return err
+					}
 					schema, err := configSchema(cfg)
 					if err != nil {
 						return err
@@ -362,17 +414,17 @@ func runAction(ctx context.Context, cmd *Subcommand) error {
 	name := cmd.Args().First()
 	archive, err := txtar.ParseFile(name)
 	if err != nil {
-		return Exit(err, StatusUsage)
+		return usageError(cmd, err, false)
 	}
 
 	workdir := cmd.String("workdir")
 	if cmd.IsSet("workdir") {
 		info, err := os.Stat(workdir)
 		if err != nil {
-			return Exit(err, StatusUsage)
+			return usageError(cmd, err, false)
 		}
 		if !info.IsDir() {
-			return Exit(errors.Errorf("%s is not a directory", workdir), StatusUsage)
+			return usageError(cmd, errors.Errorf("%s is not a directory", workdir), false)
 		}
 	} else {
 		workdir, err = os.MkdirTemp("", "testharness-")
@@ -399,7 +451,11 @@ func runAction(ctx context.Context, cmd *Subcommand) error {
 		Log: consoleText{log}, FailuresOnly: !verbose,
 	})
 	if !cmd.IsSet("workdir") && !cmd.Bool("work") {
-		if err := os.RemoveAll(workdir); err != nil {
+		if errors.Is(runErr, testscript.ErrShutdownIncomplete) {
+			if _, err := fmt.Fprintf(consoleText{stderr}, "WORK=%s (retained after incomplete shutdown)\n", workdir); err != nil {
+				runErr = stderrors.Join(runErr, err)
+			}
+		} else if err := os.RemoveAll(workdir); err != nil {
 			runErr = stderrors.Join(runErr, errors.Errorf("remove working directory %s: %w", workdir, err))
 		}
 	}

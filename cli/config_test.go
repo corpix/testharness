@@ -82,17 +82,26 @@ func TestConfigRejectsInvalidYAML(t *testing.T) {
 type customConfig struct {
 	testharness.Config `yaml:",inline"`
 	Probe              struct {
-		Enabled bool              `yaml:"enabled" default:"true"`
-		Limit   int               `yaml:"limit" default:"5" minimum:"0" description:"Maximum probes."`
-		Prefix  string            `yaml:"prefix" default:"start"`
-		List    []string          `yaml:"list" default:"[\"one\"]"`
-		Labels  map[string]string `yaml:"labels" default:"{\"one\":\"a\"}"`
-		Maybe   *string           `yaml:"maybe" default:"set"`
-		Unset   *string           `yaml:"unset"`
+		Enabled   bool              `yaml:"enabled" default:"true"`
+		Limit     int8              `yaml:"limit" default:"5" minimum:"0" maximum:"127" description:"Maximum probes."`
+		Prefix    string            `yaml:"prefix" default:"start"`
+		List      []string          `yaml:"list" default:"[\"one\"]"`
+		Labels    map[string]string `yaml:"labels" default:"{\"one\":\"a\"}"`
+		Maybe     *string           `yaml:"maybe" default:"set"`
+		Unset     *string           `yaml:"unset"`
+		Large     uint64            `yaml:"large" default:"18446744073709551615"`
+		MaybeList []*int8           `yaml:"maybe_list" default:"[null,1]"`
 	} `yaml:"probe"`
 }
 
 func TestCustomConfigRoundTripsAndSchema(t *testing.T) {
+	defaults, err := testharness.Defaults[customConfig]()
+	if err != nil || defaults.Probe.Limit != 5 || !defaults.Probe.Enabled ||
+		defaults.Probe.Maybe == nil || *defaults.Probe.Maybe != "set" || defaults.Probe.Unset != nil ||
+		len(defaults.Probe.List) != 1 || defaults.Probe.Labels["one"] != "a" ||
+		defaults.Probe.Large != ^uint64(0) || len(defaults.Probe.MaybeList) != 2 || defaults.Probe.MaybeList[0] != nil {
+		t.Fatalf("programmatic defaults = %+v, %v", defaults, err)
+	}
 	var out, diagnostics bytes.Buffer
 	app := cli.New(cli.Options[customConfig]{
 		Stdout: &out,
@@ -120,8 +129,11 @@ func TestCustomConfigRoundTripsAndSchema(t *testing.T) {
 	explicit := filepath.Join(dir, "override.yaml")
 	bad := filepath.Join(dir, "bad.yaml")
 	write(t, bad, "probe:\n  limit: -1\n")
-	err := app.Run(t.Context(), []string{"-c", bad, "config", "validate"})
+	err = app.Run(t.Context(), []string{"-c", bad, "config", "validate"})
 	requireConfigError(t, &out, err, "probe.limit")
+	write(t, bad, "probe:\n  limit: 128\n")
+	err = app.Run(t.Context(), []string{"-c", bad, "config", "validate"})
+	requireConfigError(t, &out, err, "128")
 	write(t, explicit, "probe:\n  enabled: false\n  limit: 0\n  prefix: ''\n  list: []\n  labels: {}\n  maybe: null\n")
 	shown := run("-c", explicit, "config", "show")
 	for _, key := range []string{"enabled: false", "limit: 0", "prefix: \"\"", "list: []", "labels: {}", "maybe: null"} {
@@ -143,6 +155,7 @@ func TestCustomConfigRoundTripsAndSchema(t *testing.T) {
 		Default     json.RawMessage `json:"default"`
 		Type        json.RawMessage `json:"type"`
 		Min         *int            `json:"minimum"`
+		Max         *int            `json:"maximum"`
 		Description string          `json:"description"`
 	}
 	type section struct {
@@ -163,12 +176,108 @@ func TestCustomConfigRoundTripsAndSchema(t *testing.T) {
 	if err := json.Unmarshal(probe["labels"].Default, &labels); err != nil {
 		t.Fatal(err)
 	}
+	var maybeList bytes.Buffer
+	if err := json.Compact(&maybeList, probe["maybe_list"].Default); err != nil {
+		t.Fatal(err)
+	}
 	if schema.Dialect == "" || schema.Properties["probe"].Additional ||
 		string(schema.Properties["ns"].Properties["directory"].Default) != `"/run/netns"` ||
 		string(probe["enabled"].Default) != "true" || string(probe["list"].Type) != `"array"` ||
 		len(labels) != 1 || labels["one"] != "a" || !strings.Contains(string(probe["maybe"].Type), `"null"`) ||
-		limit.Min == nil || *limit.Min != 0 || limit.Description == "" {
+		limit.Min == nil || *limit.Min != 0 || limit.Max == nil || *limit.Max != 127 || limit.Description == "" ||
+		string(probe["large"].Default) != "18446744073709551615" ||
+		maybeList.String() != "[null,1]" {
 		t.Errorf("unexpected schema:\n%s", raw)
+	}
+}
+
+func TestMalformedConfigDefaults(t *testing.T) {
+	t.Run("bad scalar", func(t *testing.T) {
+		checkMalformedDefault[struct {
+			Value int8 `yaml:"value" default:"oops"`
+		}](t)
+	})
+	t.Run("overflow", func(t *testing.T) {
+		checkMalformedDefault[struct {
+			Value int8 `yaml:"value" default:"128"`
+		}](t)
+	})
+	t.Run("null in scalar collection", func(t *testing.T) {
+		checkMalformedDefault[struct {
+			Value []int8 `yaml:"value" default:"[null]"`
+		}](t)
+	})
+	t.Run("wrong collection element under pointer", func(t *testing.T) {
+		checkMalformedDefault[struct {
+			Value *[]int8 `yaml:"value" default:"[128]"`
+		}](t)
+	})
+}
+
+func checkMalformedDefault[T any](t *testing.T) {
+	t.Helper()
+	type distribution struct {
+		testharness.Config `yaml:",inline"`
+		Probe              T `yaml:"probe"`
+	}
+	var out bytes.Buffer
+	app := cli.New(cli.Options[distribution]{Stdout: &out})
+	for _, command := range []string{"defaults", "show", "validate", "schema"} {
+		err := app.Run(t.Context(), []string{"config", command})
+		if err == nil || !strings.Contains(err.Error(), "Probe.Value: invalid default") || out.Len() != 0 {
+			t.Errorf("config %s: stdout=%q error=%v; want a default diagnostic", command, &out, err)
+		}
+		out.Reset()
+	}
+}
+
+func TestInlineConfigSectionCannotOverrideFieldDefaults(t *testing.T) {
+	type Section struct {
+		Value int8 `yaml:"value" default:"3"`
+	}
+	type distribution struct {
+		testharness.Config `yaml:",inline"`
+		Section            `yaml:",inline" default:"{\"Value\":4}"`
+	}
+	app := cli.New(cli.Options[distribution]{})
+	err := app.Run(t.Context(), []string{"config", "defaults"})
+	if err == nil || !strings.Contains(err.Error(), "defaults on the fields of the inline section") {
+		t.Fatalf("config defaults = %v; want inline section default diagnostic", err)
+	}
+}
+
+func TestAggregateDefaultCannotOverlapFieldDefaults(t *testing.T) {
+	type Section struct {
+		Value int8 `yaml:"value" default:"3"`
+	}
+	type distribution struct {
+		testharness.Config `yaml:",inline"`
+		Sections           []Section `yaml:"sections" default:"[{\"value\":0}]"`
+	}
+	app := cli.New(cli.Options[distribution]{})
+	for _, command := range []string{"defaults", "schema"} {
+		err := app.Run(t.Context(), []string{"config", command})
+		if err == nil || !strings.Contains(err.Error(), "Sections[].Value: an enclosing field already declares a default") {
+			t.Errorf("config %s = %v; want overlapping default diagnostic", command, err)
+		}
+	}
+}
+
+func TestValidationChecksDefaultsBeforeOverride(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "effective.yaml")
+	write(t, path, "probe:\n  limit: 0\n")
+	app := cli.New(cli.Options[customConfig]{
+		Validate: func(cfg *customConfig) error {
+			if cfg.Probe.Limit != 0 {
+				return errors.New("limit must be zero")
+			}
+			return nil
+		},
+	})
+	for _, args := range [][]string{{"-c", path, "config", "validate"}, {"config", "schema"}} {
+		if err := app.Run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "configuration defaults: limit must be zero") {
+			t.Errorf("%v: error = %v; want invalid defaults", args, err)
+		}
 	}
 }
 

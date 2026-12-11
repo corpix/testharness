@@ -41,8 +41,12 @@ type Run struct {
 // RunScript executes one script against the application's engine and tears the
 // execution down. It creates the state, extracts the archive's files into the
 // working directory, runs the program, and closes the state: background
-// operations are canceled and joined and root cleanups run on every path,
-// panics included. It returns the execution summary — a skipped script, a
+// operations are canceled and joined before root cleanups, panics included.
+// An error matching [testscript.ErrShutdownIncomplete] means operations
+// outlived the shutdown bound and cleanup is pending. RunScript does not
+// expose its state for retry. The caller must retain resources those
+// operations may still use, including Workdir.
+// It returns the execution summary — a skipped script, a
 // clean stop and its reason — alongside the classified error; a panicking
 // command returns an error carrying the panic value and stack.
 //
