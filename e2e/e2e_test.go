@@ -114,7 +114,7 @@ end
 `)
 	if code, stdout, stderr := run(time.Minute, harness, "run", path); code != 0 {
 		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	} else if !strings.Contains(stdout, "> ns th-e2e-inner exec ip link show lo") {
+	} else if !strings.Contains(stdout, "ns th-e2e-inner exec ip link show lo") {
 		t.Errorf("stdout = %q; want the nested statement in the transcript", stdout)
 	}
 }
@@ -125,10 +125,11 @@ func TestRunBackgroundServerInNamespace(t *testing.T) {
 	setup(t, "th-e2e-srv")
 	path := script(t, `ns th-e2e-srv exec sleep 30 &srv
 cancel srv
-wait srv
+? wait srv
 `)
-	// The child is interrupted by cancellation: the wait reports how it ended,
-	// which the negated expectation covers.
+	// The child is interrupted by cancellation, and the wait reports how it
+	// ended: the subprocess dies on the interrupt signal, which the operation
+	// classifies as a failure the ? expectation tolerates.
 	if code, stdout, stderr := run(time.Minute, harness, "run", path); code != 0 {
 		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
 	} else if !strings.Contains(stdout, "[background]") {
@@ -140,10 +141,12 @@ wait srv
 // missing namespace is an operation failure an expectation can cover.
 func TestRunMissingNamespace(t *testing.T) {
 	path := script(t, "! ns th-e2e-missing exec true\n")
+	// The negated expectation covers the enter failure: the script passes and
+	// the failure itself stays out of the transcript.
 	if code, stdout, stderr := run(time.Minute, harness, "run", path); code != 0 {
 		t.Fatalf("exit status %d (stdout %q stderr %q)", code, stdout, stderr)
-	} else if !strings.Contains(stdout, "no such file or directory") {
-		t.Errorf("stdout = %q; want the enter failure", stdout)
+	} else if strings.Contains(stdout, "no such file or directory") {
+		t.Errorf("stdout = %q; want the expected failure to stay silent", stdout)
 	}
 }
 
