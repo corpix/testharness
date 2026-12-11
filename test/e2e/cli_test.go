@@ -19,7 +19,6 @@ import (
 )
 
 func TestCLISmoke(t *testing.T) {
-	requireHarness(t)
 	test.Run(t, e2edata.Files, "cli.txtar", harness)
 }
 
@@ -27,7 +26,6 @@ func TestCLISmoke(t *testing.T) {
 // a plain subprocess runs: the run exits 128 plus the signal number and the
 // subprocess is reaped.
 func TestCLISignalCancellation(t *testing.T) {
-	requireHarness(t)
 	dir := t.TempDir()
 	pidPath := filepath.Join(dir, "pid")
 	path := writeScript(t, "exec sh -c 'echo $$ > "+pidPath+"; exec sleep 60'\n")

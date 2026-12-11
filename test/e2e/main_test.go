@@ -2,13 +2,13 @@
 
 // Package e2e drives the built testharness CLI end to end, against the real
 // system: named network namespaces created with iproute2, process signals,
-// and the CLI's exit-status contract. The flake's e2e check builds this suite
-// alongside the CLI and runs it as root inside a NixOS VM
-// (test/nix); where prerequisites are missing the tests report it: they fail
-// in the VM, where the environment is part of the test, and skip elsewhere.
+// and the CLI's exit-status contract. The NixOS VM (test/nix) is the target
+// environment and the only place the suite runs: the binary under test is
+// passed in with -testharness, and a missing prerequisite fails the run.
 package e2e
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,57 +17,25 @@ import (
 	"time"
 )
 
-const (
-	// envMode selects how the suite treats its environment: strict is the
-	// VM run — the environment is part of the test, so a missing
-	// prerequisite fails — and sandbox is a local run, where it skips.
-	// Unset means sandbox.
-	envMode = "TESTHARNESS_MODE"
-	modeStrict  = "strict"
-	modeSandbox = "sandbox"
-)
-
-var harness string // the testharness binary, resolved in TestMain
+var harness string // the binary under test, passed by the VM test script
 
 func TestMain(m *testing.M) {
-	switch mode := os.Getenv(envMode); mode {
-	case "", modeSandbox:
-	case modeStrict:
-	default:
-		fmt.Fprintf(os.Stderr, "testharness-e2e: unknown %s=%q; want %q or %q\n",
-			envMode, mode, modeStrict, modeSandbox)
+	bin := flag.String("testharness", "", "path to the testharness binary under test")
+	flag.Parse()
+	if *bin == "" {
+		fmt.Fprintln(os.Stderr, "testharness-e2e: -testharness is required: pass the binary under test")
 		os.Exit(2)
 	}
-	if bin, err := exec.LookPath("testharness"); err == nil {
-		harness = bin
-	}
+	harness = *bin
 	os.Exit(m.Run())
 }
 
-// strict reports whether the run happens inside the VM.
-func strict() bool { return os.Getenv(envMode) == modeStrict }
-
-// requireHarness skips when the binary under test is unavailable, and fails
-// inside the VM where it is part of the environment.
-func requireHarness(t *testing.T) {
-	t.Helper()
-	if harness == "" {
-		if strict() {
-			t.Fatal("testharness is not on PATH")
-		}
-		t.Skipf("testharness unavailable: put it on PATH")
-	}
-}
-
-// ip resolves iproute2, failing or skipping like requireHarness.
+// ip resolves iproute2, part of the VM environment.
 func ip(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("ip")
 	if err != nil {
-		if strict() {
-			t.Fatalf("iproute2 unavailable: %v", err)
-		}
-		t.Skipf("iproute2 unavailable: %v", err)
+		t.Fatalf("iproute2 unavailable: %v", err)
 	}
 	return path
 }
@@ -78,7 +46,6 @@ func ip(t *testing.T) string {
 // way, so nothing blocks on a send without a receiver.
 func start(t *testing.T, args ...string) (*exec.Cmd, <-chan error) {
 	t.Helper()
-	requireHarness(t)
 	cmd := exec.Command(args[0], args[1:]...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
