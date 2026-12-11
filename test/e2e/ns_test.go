@@ -36,18 +36,19 @@ func netns(t *testing.T, label string) (string, string) {
 		_, _, _ = run(t, time.Minute, ip(t), "netns", "del", name)
 	})
 	entry := filepath.Join("/run/netns", name)
-	// ip netns publishes a bind mount, not a symlink: resolve the identity
-	// through an open descriptor.
+	// ip netns publishes a bind mount, which readlink rejects; the identity is
+	// the namespace file's inode, in the same net:[inode] form the child's
+	// readlink reports.
 	f, err := os.Open(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	id, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
-	if err != nil {
+	var stat syscall.Stat_t
+	if err := syscall.Fstat(int(f.Fd()), &stat); err != nil {
 		t.Fatal(err)
 	}
-	return name, id
+	return name, fmt.Sprintf("net:[%d]", stat.Ino)
 }
 
 // TestNSExecRunsInside pins that a command started through ns executes in the
