@@ -54,11 +54,12 @@ func hello() *testharness.Subcommand {
 			}
 			defer func() { _ = os.RemoveAll(workdir) }()
 			app, _ := testharness.AppFromContext(ctx)
-			return app.RunScript(ctx, &testharness.Run{
+			_, runErr := app.RunScript(ctx, &testharness.Run{
 				Name: "hello.txtar", Script: script, Workdir: workdir,
 				Environ: append(os.Environ(), "GREETING="+greeting, "REVERSED="+reverse.Text(greeting)),
 				Log:     cmd.Root().Writer,
 			})
+			return runErr
 		},
 	}
 }

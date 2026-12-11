@@ -352,7 +352,7 @@ func runAction(ctx context.Context, cmd *Subcommand) error {
 	}
 	app, _ := AppFromContext(ctx)
 	start := time.Now()
-	result, runErr := app.runScript(ctx, &Run{
+	result, runErr := app.RunScript(ctx, &Run{
 		Name: name, Script: archive, Workdir: workdir,
 		Log: consoleText{log}, FailuresOnly: !verbose,
 	})

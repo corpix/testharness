@@ -128,7 +128,7 @@ func TestRunTranscriptWriter(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	app := newApp(t)
 
-	if err := app.RunScript(context.Background(), &testharness.Run{
+	if _, err := app.RunScript(context.Background(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("echo hi\n")},
 		Workdir: t.TempDir(),
 		Log:     stdout,

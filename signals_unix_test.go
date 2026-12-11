@@ -32,7 +32,8 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 						return err
 					}
 					app, _ := AppFromContext(ctx)
-					return app.RunScript(ctx, &Run{Script: &Archive{Comment: data}, Workdir: filepath.Dir(path)})
+					_, runErr := app.RunScript(ctx, &Run{Script: &Archive{Comment: data}, Workdir: filepath.Dir(path)})
+					return runErr
 				}}
 			}},
 			Configure: func(app *App, _ *Config) error {

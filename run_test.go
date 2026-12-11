@@ -29,7 +29,7 @@ func TestRunScriptReportsGoexitDuringExecutionAndTeardown(t *testing.T) {
 	if err := app.Engine().Register("exit_thread", command); err != nil {
 		t.Fatal(err)
 	}
-	err := app.RunScript(t.Context(), &testharness.Run{
+	_, err := app.RunScript(t.Context(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("exit_thread\n")},
 		Workdir: t.TempDir(),
 	})
@@ -45,7 +45,7 @@ func TestRunScriptCanShareInitializedApp(t *testing.T) {
 		t.Run(map[bool]string{false: "full", true: "failures-only"}[failuresOnly], func(t *testing.T) {
 			t.Parallel()
 			var log bytes.Buffer
-			err := app.RunScript(t.Context(), &testharness.Run{
+			_, err := app.RunScript(t.Context(), &testharness.Run{
 				Script:  &testharness.Archive{Comment: []byte("echo shared\n")},
 				Workdir: t.TempDir(), Log: &log, FailuresOnly: failuresOnly,
 			})
@@ -76,7 +76,7 @@ func TestRunScriptPassAndFail(t *testing.T) {
 	app := newApp(t)
 	stdout := &bytes.Buffer{}
 
-	if err := app.RunScript(context.Background(), &testharness.Run{
+	if _, err := app.RunScript(context.Background(), &testharness.Run{
 		Name:    "pass.txtar",
 		Script:  &testharness.Archive{Comment: []byte("# pass\n\necho one\nstdout '^one$'\n")},
 		Workdir: t.TempDir(),
@@ -88,7 +88,7 @@ func TestRunScriptPassAndFail(t *testing.T) {
 		t.Errorf("transcript = %q; want the echoed command", stdout.String())
 	}
 
-	err := app.RunScript(context.Background(), &testharness.Run{
+	_, err := app.RunScript(context.Background(), &testharness.Run{
 		Name:    "fail.txtar",
 		Script:  &testharness.Archive{Comment: []byte("exec false\n")},
 		Workdir: t.TempDir(),
@@ -116,7 +116,7 @@ func TestRunScriptTeardownJoinsOperations(t *testing.T) {
 
 	// The script cancels the operation but does not wait for it: teardown
 	// joins what the script left behind, and the script still passes.
-	err := app.RunScript(context.Background(), &testharness.Run{
+	_, err := app.RunScript(context.Background(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("hang &worker\ncancel worker\n")},
 		Workdir: t.TempDir(),
 		Log:     io.Discard,
@@ -146,11 +146,12 @@ func TestRunScriptCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 1)
 	go func() {
-		errs <- app.RunScript(ctx, &testharness.Run{
+		_, err := app.RunScript(ctx, &testharness.Run{
 			Script:  &testharness.Archive{Comment: []byte("hang &worker\nhang &other\n")},
 			Workdir: t.TempDir(),
 			Log:     io.Discard,
 		})
+		errs <- err
 	}()
 	for i := 0; i < 2; i++ {
 		<-started
@@ -189,7 +190,7 @@ func TestRunScriptPanicIsAnError(t *testing.T) {
 	}
 
 	stdout := &bytes.Buffer{}
-	err := app.RunScript(context.Background(), &testharness.Run{
+	_, err := app.RunScript(context.Background(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("boom\n")},
 		Workdir: t.TempDir(),
 		Log:     stdout,
@@ -208,7 +209,7 @@ func TestRunScriptPanicIsAnError(t *testing.T) {
 func TestRunScriptEnvironment(t *testing.T) {
 	app := newApp(t)
 	log := &strings.Builder{}
-	err := app.RunScript(context.Background(), &testharness.Run{
+	_, err := app.RunScript(context.Background(), &testharness.Run{
 		Script: &testharness.Archive{Comment: []byte(
 			"echo $WORK $GREETING\nstdout '^/.+ hi$'\n",
 		)},
@@ -228,16 +229,16 @@ func TestRunScriptEnvironment(t *testing.T) {
 
 func TestRunScriptValidation(t *testing.T) {
 	app := newApp(t)
-	if err := app.RunScript(context.Background(), nil); err == nil {
+	if _, err := app.RunScript(context.Background(), nil); err == nil {
 		t.Error("nil run accepted")
 	}
-	if err := app.RunScript(context.Background(), &testharness.Run{Workdir: t.TempDir()}); err == nil {
+	if _, err := app.RunScript(context.Background(), &testharness.Run{Workdir: t.TempDir()}); err == nil {
 		t.Error("nil script accepted")
 	}
-	if err := app.RunScript(context.Background(), &testharness.Run{Script: &testharness.Archive{}}); err == nil {
+	if _, err := app.RunScript(context.Background(), &testharness.Run{Script: &testharness.Archive{}}); err == nil {
 		t.Error("missing workdir accepted")
 	}
-	err := app.RunScript(context.Background(), &testharness.Run{
+	_, err := app.RunScript(context.Background(), &testharness.Run{
 		Script:  &testharness.Archive{Comment: []byte("echo hi\n")},
 		Workdir: filepath.Join(t.TempDir(), "missing"),
 	})
@@ -250,7 +251,7 @@ func TestRunScriptValidation(t *testing.T) {
 // extracted into the working directory before execution.
 func TestRunScriptFixtures(t *testing.T) {
 	app := newApp(t)
-	err := app.RunScript(context.Background(), &testharness.Run{
+	_, err := app.RunScript(context.Background(), &testharness.Run{
 		Script: &testharness.Archive{
 			Comment: []byte("cmp data expected\n"),
 			Files: []txtar.File{

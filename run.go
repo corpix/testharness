@@ -42,14 +42,15 @@ type Run struct {
 // execution down. It creates the state, extracts the archive's files into the
 // working directory, runs the program, and closes the state: background
 // operations are canceled and joined and root cleanups run on every path,
-// panics included. A failing script returns its classified error; a panicking
+// panics included. It returns the execution summary — a skipped script, a
+// clean stop and its reason — alongside the classified error; a panicking
 // command returns an error carrying the panic value and stack.
-func (a *App) RunScript(ctx context.Context, run *Run) error {
-	_, err := a.runScript(ctx, run)
-	return err
-}
-
-func (a *App) runScript(ctx context.Context, run *Run) (testscript.Execution, error) {
+//
+// The script runs on one worker goroutine: a handler or cleanup that leaves
+// through runtime.Goexit does not terminate the caller, and the worker reports
+// both phases' outcomes. The worker owns the state from creation through
+// teardown, so callers must not touch it.
+func (a *App) RunScript(ctx context.Context, run *Run) (Execution, error) {
 	var execution testscript.Execution
 	if run == nil {
 		return execution, errors.New("RunScript: nil run")

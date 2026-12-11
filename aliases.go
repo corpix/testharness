@@ -24,6 +24,7 @@ type (
 	Fragment     = testscript.Fragment
 	Operation    = testscript.Operation
 	CommandError = testscript.CommandError
+	Execution    = testscript.Execution
 	Archive      = txtar.Archive
 )
 
