@@ -75,7 +75,7 @@ func TestCLISignalCancellation(t *testing.T) {
 			t.Fatalf("exit status: %v; want 130", err)
 		}
 	case <-time.After(time.Minute):
-		_ = killAndWait(t, cmd)
+		cmd.Process.Kill()
 		t.Fatal("the run did not end after SIGINT")
 	}
 	child := strings.TrimSpace(string(pid))

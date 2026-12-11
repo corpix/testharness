@@ -102,9 +102,10 @@ func run(t *testing.T, bound time.Duration, args ...string) (int, string, string
 	}
 }
 
-// start runs args without waiting and returns the process and its single
-// exit channel. A test that never observes the exit leaves the kill to the
-// cleanup.
+// start runs args without waiting and returns the process and the single
+// channel its exit is reported on. A test that never observes the exit leaves
+// the kill to the cleanup; the buffered channel absorbs the result either
+// way, so nothing blocks on a send without a receiver.
 func start(t *testing.T, args ...string) (*exec.Cmd, <-chan error) {
 	t.Helper()
 	requireHarness(t)
@@ -117,9 +118,9 @@ func start(t *testing.T, args ...string) (*exec.Cmd, <-chan error) {
 	t.Cleanup(func() {
 		select {
 		case <-done:
+			return // exited and observed by the test
 		default:
 			cmd.Process.Kill()
-			<-done
 		}
 	})
 	return cmd, done

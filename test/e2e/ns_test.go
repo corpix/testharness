@@ -127,7 +127,7 @@ func TestNSSignalCancellation(t *testing.T) {
 			t.Fatalf("exit status: %v; want 130", err)
 		}
 	case <-time.After(time.Minute):
-		_ = killAndWait(t, cmd)
+		cmd.Process.Kill()
 		t.Fatal("the run did not end after SIGINT")
 	}
 	// The engine interrupted the namespace-bound subprocess: no orphan.
