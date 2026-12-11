@@ -31,10 +31,13 @@ import the standard library as `stderrors "errors"` alongside.
   An extension implements the `ext.Extension` contract — a name plus
   `Install` on an engine — keeps its typed configuration and validation in
   its own package, and accepts reconfiguration through `ext.Option` when it
-  implements `ext.Configurable`. The standard toolbox is built by
-  `ext/builtins` from the configuration sections `New` passes; the root
-  package holds no concrete extension initialization. Domain-specific
-  commands and settings belong to custom distributions.
+  implements `ext.Configurable`. A standard extension is a builtin: it
+  registers its builder with `ext.RegisterBuiltin` from `init`, so
+  importing the package — which the standard Config's section types do —
+  installs it, and `ext.Toolbox` builds the toolbox from the configuration
+  sections `New` passes. The root package holds no concrete extension
+  initialization. Domain-specific commands and settings belong to custom
+  distributions.
 - The application's registry is `App.Extensions()`: `Register`,
   `MustRegister`, `Unregister`, `MustUnregister`, `Override`,
   `MustOverride` before the engine is materialized; the registry freezes

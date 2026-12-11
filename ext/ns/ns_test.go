@@ -359,6 +359,19 @@ func TestNewValidates(t *testing.T) {
 	}
 }
 
+// TestBuiltinRegistration pins the autoregistration contract: importing this
+// package installs the builder, and the toolbox builds the extension from a
+// Config section without anyone naming the constructor.
+func TestBuiltinRegistration(t *testing.T) {
+	reg, err := ext.Toolbox(Config{Directory: testDir})
+	if err != nil {
+		t.Fatalf("Toolbox: %v", err)
+	}
+	if _, ok := reg.Get(Name); !ok {
+		t.Errorf("the toolbox does not carry the %s extension", Name)
+	}
+}
+
 // TestOptionsReconfigure pins the option contract: an option applies to a
 // copy, the original stays untouched, and an ns option rejects another
 // extension.

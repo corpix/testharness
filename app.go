@@ -12,7 +12,7 @@ package testharness
 import (
 	"sync"
 
-	"git.tatikoma.dev/corpix/testharness/ext/builtins"
+	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -28,11 +28,12 @@ type App struct {
 	buildErr error
 }
 
-// New installs the standard toolbox — ext/builtins builds the standard
-// extensions from the effective configuration — and returns an application
-// over the result. To start from the standard defaults, use Defaults[Config].
+// New installs the standard toolbox — ext.Toolbox builds the standard
+// extensions from the effective configuration, using the builders their
+// packages registered — and returns an application over the result. To start
+// from the standard defaults, use Defaults[Config].
 func New(cfg Config) (*App, error) {
-	exts, err := builtins.Toolbox(cfg.NS)
+	exts, err := ext.Toolbox(cfg.NS)
 	if err != nil {
 		return nil, err
 	}
