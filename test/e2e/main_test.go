@@ -9,6 +9,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,26 +18,34 @@ import (
 )
 
 const (
-	// envStrict marks the VM run: the environment is part of the test, so a
-	// missing prerequisite is a failure instead of a skip.
-	envStrict = "TESTHARNESS_E2E"
-	// envBin overrides the binary under test for local runs.
-	envBin = "TESTHARNESS_BIN"
+	// envMode selects how the suite treats its environment: strict is the
+	// VM run — the environment is part of the test, so a missing
+	// prerequisite fails — and sandbox is a local run, where it skips.
+	// Unset means sandbox.
+	envMode = "TESTHARNESS_MODE"
+	modeStrict  = "strict"
+	modeSandbox = "sandbox"
 )
 
 var harness string // the testharness binary, resolved in TestMain
 
 func TestMain(m *testing.M) {
-	if fromEnv := os.Getenv(envBin); fromEnv != "" {
-		harness = fromEnv
-	} else if bin, err := exec.LookPath("testharness"); err == nil {
+	switch mode := os.Getenv(envMode); mode {
+	case "", modeSandbox:
+	case modeStrict:
+	default:
+		fmt.Fprintf(os.Stderr, "testharness-e2e: unknown %s=%q; want %q or %q\n",
+			envMode, mode, modeStrict, modeSandbox)
+		os.Exit(2)
+	}
+	if bin, err := exec.LookPath("testharness"); err == nil {
 		harness = bin
 	}
 	os.Exit(m.Run())
 }
 
 // strict reports whether the run happens inside the VM.
-func strict() bool { return os.Getenv(envStrict) != "" }
+func strict() bool { return os.Getenv(envMode) == modeStrict }
 
 // requireHarness skips when the binary under test is unavailable, and fails
 // inside the VM where it is part of the environment.
@@ -46,7 +55,7 @@ func requireHarness(t *testing.T) {
 		if strict() {
 			t.Fatal("testharness is not on PATH")
 		}
-		t.Skipf("testharness unavailable: set %s or put it on PATH", envBin)
+		t.Skipf("testharness unavailable: put it on PATH")
 	}
 }
 

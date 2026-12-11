@@ -66,7 +66,7 @@ func TestBinaryFixtures(t *testing.T) {
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			test.Run(t, fixtures, name, bin, "TESTHARNESS_BIN="+bin)
+			test.Run(t, fixtures, name, bin, "TESTHARNESS_UNDER_TEST="+bin)
 		})
 	}
 }
