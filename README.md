@@ -12,7 +12,7 @@ the standard commands in the `testharness` package, the process-facing CLI in
 ```sh
 go build ./cmd/testharness
 ./testharness --help
-./testharness run testdata/hello.txtar
+./testharness run test/data/hello.txtar
 ./testharness config defaults
 ```
 
@@ -82,7 +82,7 @@ cleanup, named background operations with `wait` and `cancel`, and classified
 failures. The language reference lives in the engine's
 [doc.go](../testscript/doc.go).
 
-```txtar -- testdata/hello.txtar
+```txtar -- test/data/hello.txtar
 # hello world: the smallest useful script
 
 echo 'hello, world'
