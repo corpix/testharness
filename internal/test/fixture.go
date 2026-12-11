@@ -19,7 +19,12 @@ import (
 	"golang.org/x/tools/txtar"
 )
 
-// Run executes one archive against the selected binary.
+// Run executes one archive against the built binary. It follows the external
+// contract — the standard toolbox, extension registration before the engine
+// materializes, RunScript teardown — with three deliberate runner-only
+// deviations: every fixture runs under a one-minute deadline, with a private
+// TMPDIR; and a fixture that executes no statements fails instead of
+// skipping.
 func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	t.Helper()
 	data, err := fs.ReadFile(fixtures, name)
@@ -38,16 +43,8 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := app.Engine()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.Register("self", selfCommand(binary)); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.Register("binary", binaryCommand(binary)); err != nil {
-		t.Fatal(err)
-	}
+	app.Extensions().MustRegister(&commandExtension{name: "self", cmd: selfCommand(binary)})
+	app.Extensions().MustRegister(&commandExtension{name: "binary", cmd: binaryCommand(binary)})
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	var log strings.Builder
@@ -64,6 +61,20 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	if result.Skipped {
 		t.Fatalf("fixture executed no statements\n%s", &log)
 	}
+}
+
+// commandExtension adapts a test-only script command to the extension
+// contract, so the fixture runner registers the way a distribution does:
+// through the application's registry before the engine materializes.
+type commandExtension struct {
+	name string
+	cmd  testscript.Cmd
+}
+
+func (e *commandExtension) Name() string { return e.name }
+
+func (e *commandExtension) Install(engine *testscript.Engine) error {
+	return engine.Register(e.name, e.cmd)
 }
 
 // binaryCommand materializes the binary under test as a file in the working
