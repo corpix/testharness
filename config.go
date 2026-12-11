@@ -2,11 +2,13 @@ package testharness
 
 import (
 	"bytes"
+	"encoding"
 	"io"
 	"math"
 	"os"
 	"reflect"
 	"strings"
+	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness/ext/ns"
@@ -159,7 +161,8 @@ func yamlField(value reflect.Value, name string) reflect.Value {
 	for i := range value.NumField() {
 		field := value.Type().Field(i)
 		key, opts := yamlTagOptions(field)
-		if key == "-" {
+		// Only the bare "-" excludes a field; match the validator's rules.
+		if key == "-" && len(opts) == 0 {
 			continue
 		}
 		// yaml/v3 skips unexported non-anonymous fields, inlines embedded
@@ -181,11 +184,33 @@ func yamlField(value reflect.Value, name string) reflect.Value {
 	return reflect.Value{}
 }
 
-// yamlTagOptions splits a yaml tag into its name and options, so that options
-// in any position are honored and multi-option tags cannot bypass a check.
+// unsupportedDecoding reports whether t carries marshal or unmarshal hooks,
+// or is one of the standard types whose text forms the configuration loader
+// does not support: hooks bypass the strict decoder and the adapter, and
+// their round trips do not agree with the generated schema.
+func unsupportedDecoding(t reflect.Type) bool {
+	if t == reflect.TypeFor[time.Duration]() || t == reflect.TypeFor[time.Time]() {
+		return true
+	}
+	for _, iface := range []reflect.Type{
+		reflect.TypeFor[yaml.Unmarshaler](),
+		reflect.TypeFor[yaml.Marshaler](),
+		reflect.TypeFor[encoding.TextUnmarshaler](),
+		reflect.TypeFor[encoding.TextMarshaler](),
+	} {
+		if t.Implements(iface) || reflect.PointerTo(t).Implements(iface) {
+			return true
+		}
+	}
+	return false
+}
+
+// yamlTagOptions splits a yaml tag into its name and options, so that
+// options in any position are honored and multi-option tags cannot bypass a
+// check. A trailing comma yields an empty option, which validation rejects.
 func yamlTagOptions(field reflect.StructField) (name string, opts []string) {
-	name, rest, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-	if rest != "" {
+	name, rest, hasOpts := strings.Cut(field.Tag.Get("yaml"), ",")
+	if hasOpts {
 		opts = strings.Split(rest, ",")
 	}
 	return name, opts
@@ -219,11 +244,17 @@ func validateConfigShape(t reflect.Type, path string, depth int) error {
 // struct level decodes. Nested structs, slices, and maps get their own key
 // namespaces; inline embeds share the enclosing struct's.
 func configKeys(t reflect.Type, keys map[string]string, path string, depth int) (map[string]string, error) {
-	if depth > 16 {
-		return nil, errors.Errorf("configuration type %s nests too deeply or is recursive", path)
-	}
 	for t.Kind() == reflect.Pointer {
+		// Each indirection spends budget, so a recursive pointer type such
+		// as `type P *P` terminates instead of looping forever.
+		depth++
+		if depth > 16 {
+			return nil, errors.Errorf("configuration type %s nests too deeply or is recursive", path)
+		}
 		t = t.Elem()
+	}
+	if unsupportedDecoding(t) {
+		return nil, errors.Errorf("configuration field %s uses a type with unsupported decoding hooks", path)
 	}
 	switch t.Kind() {
 	case reflect.Struct:
@@ -237,7 +268,16 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int) 
 			if hasOption(opts, "omitempty") {
 				return nil, errors.Errorf("configuration field %s must not use omitempty: zero values have to round-trip", at)
 			}
-			if name == "-" {
+			for _, opt := range opts {
+				if opt != "flow" && opt != "inline" {
+					// An unknown option makes the YAML decoder panic while
+					// building the struct info; reject it with a diagnosis.
+					return nil, errors.Errorf("configuration field %s has unsupported yaml tag option %q", at, opt)
+				}
+			}
+			// Only the bare "-" excludes a field: "-,flow" is a field keyed
+			// "-", exactly as the decoder sees it.
+			if name == "-" && len(opts) == 0 {
 				continue
 			}
 			if !field.Anonymous && !field.IsExported() {

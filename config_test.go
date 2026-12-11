@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
@@ -225,6 +226,23 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 			Directory string `yaml:"directory"`
 		} `yaml:"ns"`
 	}
+	type dashFlow struct {
+		testharness.Config `yaml:",inline"`
+		One                string `yaml:"-,flow"`
+		Two                string `yaml:"-,flow"`
+	}
+	type unknownOption struct {
+		testharness.Config `yaml:",inline"`
+		Value              string `yaml:"value,bogus"`
+	}
+	type emptyOption struct {
+		testharness.Config `yaml:",inline"`
+		Value              string `yaml:"value,"`
+	}
+	type recursive struct {
+		testharness.Config `yaml:",inline"`
+		Bad                *recursive `yaml:"bad"`
+	}
 	for _, tt := range []struct {
 		name, want string
 		call       func() error
@@ -237,6 +255,10 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 		{"hidden embed", "must be exported types", func() error { return shapeProbe[hiddenEmbed](t) }},
 		{"named embed", "cannot carry a YAML name", func() error { return shapeProbe[namedEmbed](t) }},
 		{"duplicate key", `both decode as "ns"`, func() error { return shapeProbe[duplicateKey](t) }},
+		{"dash keys collide", `both decode as "-"`, func() error { return shapeProbe[dashFlow](t) }},
+		{"unknown option", `unsupported yaml tag option "bogus"`, func() error { return shapeProbe[unknownOption](t) }},
+		{"empty option", `unsupported yaml tag option ""`, func() error { return shapeProbe[emptyOption](t) }},
+		{"recursive pointer", "nests too deeply or is recursive", func() error { return shapeProbe[recursive](t) }},
 	} {
 		if err := tt.call(); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: error = %v; want %q", tt.name, err, tt.want)
@@ -269,6 +291,27 @@ type EmbeddedSection struct {
 	Ratio  float64 `yaml:"ratio" default:"0.5"`
 	Hook   func()  `yaml:"-"`
 }
+
+func TestConfigShapeRejectsHookedTypes(t *testing.T) {
+	type distribution struct {
+		testharness.Config `yaml:",inline"`
+		EmbeddedSection    `yaml:",inline"`
+		After              time.Duration `yaml:"after"`
+		Stamp              time.Time     `yaml:"stamp"`
+		Custom             textValue     `yaml:"custom"`
+	}
+	if err := shapeProbe[distribution](t); err == nil ||
+		!strings.Contains(err.Error(), "unsupported decoding hooks") {
+		t.Errorf("hooked fields: error = %v", err)
+	}
+}
+
+// textValue is a distribution type with text hooks, which the configuration
+// contract excludes.
+type textValue struct{}
+
+func (textValue) MarshalText() ([]byte, error)  { return []byte("text"), nil }
+func (t *textValue) UnmarshalText([]byte) error { return nil }
 
 func TestConfigShapeAcceptsContractFields(t *testing.T) {
 	type distribution struct {
