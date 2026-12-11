@@ -24,7 +24,8 @@ testharness run [-v] [-C dir] [-work] [-netns-dir dir] script
 ```
 
 Streams are separated: transcripts go to stdout, diagnostics to stderr. A
-passing script is silent unless `-v` asks for the transcript. Exit status is
+passing script prints only its section headers (`#` lines) unless `-v` asks
+for the transcript; a script without sections prints everything. Exit status is
 `0` when the script passes (a clean `stop` included), `2` when the invocation
 is wrong and nothing executed, `128` plus the signal number when SIGINT or
 SIGTERM interrupts the run, and `1` for every other failure — script
@@ -104,7 +105,7 @@ executed without a process around them through `app.RunScript`. See
 
 ```sh
 just check      # go vet + go test -race ./...
-just test-e2e   # build and run the namespace suite in a NixOS VM
+just test-e2e   # build and run the e2e suites in NixOS VMs
 just fmt
 ```
 

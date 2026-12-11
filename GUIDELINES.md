@@ -51,9 +51,10 @@ import the standard library as `stderrors "errors"` alongside.
   re-exec in `internal/testns`; it requires no elevated privileges and skips
   with an explicit reason where namespaces are unavailable. Privileged tests
   state their prerequisites and report when they cannot execute.
-- The VM suite is e2e-tagged (`go test -tags=e2e ./e2e`) and runs through
-  `just test-e2e`; it is built by the flake's `ns-e2e` check. Implemented
-  tests and executed tests are reported separately.
+- E2e tests live in `test/e2e`, grouped into files by the feature they test,
+  and run through `just test-e2e`. Their nix infrastructure lives in
+  `test/nix`: one check per VM topology, discovered by the `e2e` prefix.
+  Implemented tests and executed tests are reported separately.
 
 ## Environment
 
