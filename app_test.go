@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/cli"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -93,15 +94,15 @@ func TestEngineExposesRegistration(t *testing.T) {
 }
 
 func TestSubcommandCollisions(t *testing.T) {
-	for _, dup := range []*testharness.Subcommand{
+	for _, dup := range []*cli.Subcommand{
 		{Name: "run"},
 		{Name: "other", Aliases: []string{"config"}},
 		{Name: "other", Aliases: []string{"other"}},
 		{},
 		nil,
 	} {
-		cli := testharness.NewCLI(testharness.CLIOptions[testharness.Config]{
-			Subcommands: []func() *testharness.Subcommand{func() *testharness.Subcommand { return dup }},
+		cli := cli.New(cli.Options[testharness.Config]{
+			Subcommands: []func() *cli.Subcommand{func() *cli.Subcommand { return dup }},
 		})
 		if err := cli.Run(context.Background(), nil); err == nil {
 			t.Errorf("invalid command accepted: %+v", dup)

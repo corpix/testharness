@@ -7,8 +7,10 @@ No AI attribution in commits, comments, files, or reports.
 - Keep this repository a consumer of `git.tatikoma.dev/corpix/testscript`.
   Add harness commands and script fixtures here; make engine changes upstream.
 - Commit focused changes with a `<subsystem>: <what changed>` subject.
-  Subsystems: `app:` for the application, script execution and CLI wiring,
-  `cmd:` for the executable entry point, `ns:` for the namespace command,
+  Subsystems: `app:` for the library core — the application, script
+  execution and configuration types, `cli:` for the process surface —
+  command dispatch, configuration files and presentation, `cmd:` for the
+  executable entry point, `ns:` for the namespace command,
   `examples:` for consumer examples, `e2e:` for the VM suite, `tests:` for
   pure test changes, `deps:` for dependency changes, `doc:` for prose,
   `guidelines:` for this file.
@@ -32,7 +34,11 @@ import the standard library as `stderrors "errors"` alongside.
 - The engine's command contract is the default extension mechanism: a script
   command is a plain `testscript.Cmd`, written against the aliased contracts
   in the root package or against the engine directly.
-- Supply fresh urfave/cli subcommands through `CLIOptions.Subcommands`.
+- The root package is the library core: the configured `App`, script
+  execution, and configuration types. The process surface — command
+  dispatch, configuration files, presentation, and exit statuses — is the
+  `cli` package; it depends on the root, never the reverse.
+- Supply fresh urfave/cli subcommands through `cli.Options.Subcommands`.
   Register script commands and conditions through `App.Engine()` before
   running scripts. Copy the settings retained by an extension if the
   caller may mutate them. Per-run settings belong to `Run`.

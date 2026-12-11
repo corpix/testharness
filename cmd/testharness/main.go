@@ -5,8 +5,9 @@ package main
 
 import (
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/cli"
 )
 
 func main() {
-	testharness.NewCLI(testharness.CLIOptions[testharness.Config]{}).Main()
+	cli.New(cli.Options[testharness.Config]{}).Main()
 }

@@ -1,8 +1,15 @@
-// Package testharness hosts the testscript engine and the standard toolbox.
+// Package testharness hosts the testscript engine and the standard toolbox:
+// a configured application with the standard extensions, the script
+// execution a CLI or an embedding caller drives, and the typed configuration
+// both share. The process-facing surface — command dispatch, configuration
+// files, and presentation — is the cli package built on top of it.
+//
+// A distribution composes the two: it embeds Config, registers its script
+// commands and CLI subcommands, and hands the process to cli.New. Embedded
+// callers without a command line use New and RunScript directly.
 package testharness
 
 import (
-	"fmt"
 	"path/filepath"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
@@ -38,21 +45,3 @@ func New(cfg Config) (*App, error) {
 // Engine returns the underlying engine. Register commands and conditions
 // before executing scripts.
 func (a *App) Engine() *Engine { return a.engine }
-
-// StatusError carries a process exit status for a CLI action.
-type StatusError struct {
-	Status int
-	Err    error
-}
-
-func (e *StatusError) Error() string {
-	if e.Err == nil {
-		return fmt.Sprintf("exit status %d", e.Status)
-	}
-	return e.Err.Error()
-}
-
-func (e *StatusError) Unwrap() error { return e.Err }
-
-// Exit wraps an error with the process status Main should use.
-func Exit(err error, status int) error { return &StatusError{Status: status, Err: err} }

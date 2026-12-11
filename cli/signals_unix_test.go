@@ -1,6 +1,6 @@
 //go:build unix
 
-package testharness
+package cli
 
 import (
 	"bufio"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -20,7 +21,7 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 	const child = "TESTHARNESS_SIGNAL_CHILD"
 	if mode := os.Getenv(child); mode != "" {
 		path := os.Getenv("TESTHARNESS_SIGNAL_SCRIPT")
-		app := NewCLI(CLIOptions[Config]{
+		app := New(Options[testharness.Config]{
 			Subcommands: []func() *Subcommand{func() *Subcommand {
 				return &Subcommand{Name: "drive", Action: func(ctx context.Context, _ *Subcommand) error {
 					go func() {
@@ -32,12 +33,12 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 						return err
 					}
 					app, _ := AppFromContext(ctx)
-					_, runErr := app.RunScript(ctx, &Run{Script: &Archive{Comment: data}, Workdir: filepath.Dir(path)})
+					_, runErr := app.RunScript(ctx, &testharness.Run{Script: &testharness.Archive{Comment: data}, Workdir: filepath.Dir(path)})
 					return runErr
 				}}
 			}},
-			Configure: func(app *App, _ *Config) error {
-				return app.Engine().Register("stall", testscript.Command(CmdUsage{Async: true}, func(inv *Invocation) (Task, error) {
+			Configure: func(app *testharness.App, _ *testharness.Config) error {
+				return app.Engine().Register("stall", testscript.Command(testharness.CmdUsage{Async: true}, func(inv *testharness.Invocation) (testharness.Task, error) {
 					background := inv.Background
 					return func(ctx context.Context) (string, string, error) {
 						if background {

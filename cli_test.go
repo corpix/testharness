@@ -12,6 +12,7 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/cli"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -19,7 +20,7 @@ import (
 func inProcess(t *testing.T, args ...string) (stdout, stderr *bytes.Buffer, err error) {
 	t.Helper()
 	stdout, stderr = &bytes.Buffer{}, &bytes.Buffer{}
-	app := testharness.NewCLI(testharness.CLIOptions[testharness.Config]{Stdout: stdout, Stderr: stderr})
+	app := cli.New(cli.Options[testharness.Config]{Stdout: stdout, Stderr: stderr})
 	err = app.Run(context.Background(), args)
 	return stdout, stderr, err
 }
@@ -76,7 +77,7 @@ func (c chunks) Write(p []byte) (int, error) {
 func TestVerboseStreamsBeforeCommandReturns(t *testing.T) {
 	release := make(chan struct{})
 	stdout := make(chunks, 16)
-	app := testharness.NewCLI(testharness.CLIOptions[testharness.Config]{
+	app := cli.New(cli.Options[testharness.Config]{
 		Stdout: stdout,
 		Configure: func(app *testharness.App, _ *testharness.Config) error {
 			return app.Engine().Register("hold", testscript.Command(testharness.CmdUsage{}, func(*testharness.Invocation) (testharness.Task, error) {
@@ -115,7 +116,7 @@ func TestPresentationKeepsCapturedBytes(t *testing.T) {
 	const data = "\x1b[31mred"
 	write(t, "capture.txtar", "checkcapture\nraw\nstdout '^"+regexp.QuoteMeta(data)+"$'\n")
 	var stdout, stderr bytes.Buffer
-	cli := testharness.NewCLI(testharness.CLIOptions[testharness.Config]{
+	cli := cli.New(cli.Options[testharness.Config]{
 		Stdout: &stdout, Stderr: &stderr,
 		Configure: func(app *testharness.App, _ *testharness.Config) error {
 			if err := app.Engine().Register("raw", testscript.Command(testharness.CmdUsage{}, func(*testharness.Invocation) (testharness.Task, error) {
@@ -151,7 +152,7 @@ func TestQuietShowsTeardownFailure(t *testing.T) {
 	path := filepath.Join(dir, "script.txtar")
 	write(t, path, "broken &worker\n# successful section\necho done\n")
 	var stdout, stderr bytes.Buffer
-	app := testharness.NewCLI(testharness.CLIOptions[testharness.Config]{
+	app := cli.New(cli.Options[testharness.Config]{
 		Stdout: &stdout, Stderr: &stderr,
 		Configure: func(app *testharness.App, _ *testharness.Config) error {
 			return app.Engine().Register("broken", testscript.Command(testharness.CmdUsage{Async: true}, func(*testharness.Invocation) (testharness.Task, error) {
@@ -222,9 +223,9 @@ func TestRunUsageErrors(t *testing.T) {
 			}
 			// Invocation errors are StatusErrors: the process exits with the
 			// invocation-error status. Diagnostics are Main's job.
-			var coded *testharness.StatusError
-			if !errors.As(err, &coded) || coded.Status != testharness.StatusUsage {
-				t.Errorf("error = %v; want exit status %d", err, testharness.StatusUsage)
+			var coded *cli.StatusError
+			if !errors.As(err, &coded) || coded.Status != cli.StatusUsage {
+				t.Errorf("error = %v; want exit status %d", err, cli.StatusUsage)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("error = %v; want %q", err, tc.want)
@@ -265,7 +266,7 @@ func TestRunExecutesScript(t *testing.T) {
 	}
 	// A script failure maps to the failure status even when its cause is a
 	// subprocess exit: the child's status is the script's business.
-	var coded *testharness.StatusError
+	var coded *cli.StatusError
 	if errors.As(err, &coded) {
 		t.Errorf("script failure carries an exit code: %v", err)
 	}

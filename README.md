@@ -3,8 +3,9 @@
 A general-purpose, extensible CLI toolkit for infrastructure testing, built on
 top of [`testscript`](https://git.tatikoma.dev/corpix/testscript). Testharness
 is an additive layer: the engine stays the sole script execution machinery,
-and this repository adds the host around it — the `testharness` CLI, the
-public application and extension API, and the standard commands.
+and this repository adds the host around it — the public application API and
+the standard commands in the `testharness` package, the process-facing CLI in
+`testharness/cli`, and the `testharness` executable.
 
 ## Usage
 
@@ -118,13 +119,20 @@ and must capture and enter the namespace itself. See the
 
 ## Building a distribution
 
-The standard executable calls
-`testharness.NewCLI(testharness.CLIOptions[testharness.Config]{}).Main()`.
-A custom distribution composes a typed config and adds script commands,
-conditions and CLI subcommand factories:
+The library core — the configured application, script execution, and
+configuration types — is the `testharness` package; the process surface is
+the `cli` package built on it. The standard executable calls
+`cli.New(cli.Options[testharness.Config]{}).Main()`. A custom distribution
+composes a typed config and adds script commands, conditions and CLI
+subcommand factories:
 
 ```go
 package main
+
+import (
+	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/cli"
+)
 
 type Config struct {
 	testharness.Config `yaml:",inline"`
@@ -132,17 +140,17 @@ type Config struct {
 }
 
 func main() {
-	testharness.NewCLI(testharness.CLIOptions[Config]{
+	cli.New(cli.Options[Config]{
 		Validate: func(cfg *Config) error { return cfg.Reverse.Validate() },
 		Configure: func(app *testharness.App, cfg *Config) error {
 			return app.Engine().Register("reverse", reverse.Command(cfg.Reverse))
 		},
-		Subcommands: []func() *testharness.Subcommand{hello},
+		Subcommands: []func() *cli.Subcommand{hello},
 	}).Main()
 }
 ```
 
-CLI actions can retrieve their configured app with `AppFromContext`.
+CLI actions can retrieve their configured app with `cli.AppFromContext`.
 Configuration is loaded and validated, and the application initialized,
 before a custom action's own argument checks run, so a custom subcommand
 reports configuration problems even when its arguments are also wrong.

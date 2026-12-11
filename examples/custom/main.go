@@ -8,6 +8,7 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/cli"
 	"git.tatikoma.dev/corpix/testharness/examples/custom/reverse"
 )
 
@@ -18,27 +19,27 @@ type distributionConfig struct {
 
 func main() { newCLI(nil, nil).Main() }
 
-func newCLI(stdout, stderr io.Writer) *testharness.CLI {
-	return testharness.NewCLI(testharness.CLIOptions[distributionConfig]{
+func newCLI(stdout, stderr io.Writer) *cli.CLI {
+	return cli.New(cli.Options[distributionConfig]{
 		Stdout:   stdout,
 		Stderr:   stderr,
 		Validate: func(cfg *distributionConfig) error { return cfg.Reverse.Validate() },
 		Configure: func(app *testharness.App, cfg *distributionConfig) error {
 			return app.Engine().Register("reverse", reverse.Command(cfg.Reverse))
 		},
-		Subcommands: []func() *testharness.Subcommand{hello},
+		Subcommands: []func() *cli.Subcommand{hello},
 	})
 }
 
-func hello() *testharness.Subcommand {
-	return &testharness.Subcommand{
+func hello() *cli.Subcommand {
+	return &cli.Subcommand{
 		Name:      "hello",
 		Usage:     "greet through the reverse command",
 		ArgsUsage: "NAME",
-		Action: func(ctx context.Context, cmd *testharness.Subcommand) error {
+		Action: func(ctx context.Context, cmd *cli.Subcommand) error {
 			args := cmd.Args()
 			if args.Len() != 1 {
-				return testharness.Exit(errors.New("hello takes exactly one name"), testharness.StatusUsage)
+				return cli.Exit(errors.New("hello takes exactly one name"), cli.StatusUsage)
 			}
 			// The name travels through the environment only, so it cannot
 			// inject statements. The engine quotes it in regexp arguments.
@@ -53,7 +54,7 @@ func hello() *testharness.Subcommand {
 				return err
 			}
 			defer func() { _ = os.RemoveAll(workdir) }()
-			app, _ := testharness.AppFromContext(ctx)
+			app, _ := cli.AppFromContext(ctx)
 			_, runErr := app.RunScript(ctx, &testharness.Run{
 				Name: "hello.txtar", Script: script, Workdir: workdir,
 				Environ: append(os.Environ(), "GREETING="+greeting, "REVERSED="+reverse.Text(greeting)),

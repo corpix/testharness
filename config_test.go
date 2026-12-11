@@ -12,6 +12,7 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/cli"
 )
 
 func TestConfigSelection(t *testing.T) {
@@ -92,7 +93,7 @@ type customConfig struct {
 
 func TestCustomConfigRoundTripsAndSchema(t *testing.T) {
 	var out, diagnostics bytes.Buffer
-	app := testharness.NewCLI(testharness.CLIOptions[customConfig]{
+	app := cli.New(cli.Options[customConfig]{
 		Stdout: &out,
 		Stderr: &diagnostics,
 		Validate: func(cfg *customConfig) error {
@@ -172,8 +173,8 @@ func TestCustomConfigRoundTripsAndSchema(t *testing.T) {
 
 func requireConfigError(t *testing.T, stdout *bytes.Buffer, err error, want string) {
 	t.Helper()
-	var status *testharness.StatusError
-	if stdout.Len() != 0 || !errors.As(err, &status) || status.Status != testharness.StatusUsage ||
+	var status *cli.StatusError
+	if stdout.Len() != 0 || !errors.As(err, &status) || status.Status != cli.StatusUsage ||
 		!strings.Contains(err.Error(), want) {
 		t.Errorf("stdout=%q error=%v; want usage failure containing %q", stdout, err, want)
 	}
@@ -181,7 +182,7 @@ func requireConfigError(t *testing.T, stdout *bytes.Buffer, err error, want stri
 
 func shapeProbe[C interface{ StandardConfig() testharness.Config }](t *testing.T) error {
 	t.Helper()
-	app := testharness.NewCLI(testharness.CLIOptions[C]{Stdout: new(bytes.Buffer), Stderr: new(bytes.Buffer)})
+	app := cli.New(cli.Options[C]{Stdout: new(bytes.Buffer), Stderr: new(bytes.Buffer)})
 	return app.Run(context.Background(), nil)
 }
 
@@ -268,7 +269,7 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 
 func shapeProbePointer[C interface{ StandardConfig() testharness.Config }](t *testing.T) error {
 	t.Helper()
-	app := testharness.NewCLI(testharness.CLIOptions[C]{Stdout: new(bytes.Buffer), Stderr: new(bytes.Buffer)})
+	app := cli.New(cli.Options[C]{Stdout: new(bytes.Buffer), Stderr: new(bytes.Buffer)})
 	return app.Run(context.Background(), nil)
 }
 
@@ -319,7 +320,7 @@ func TestConfigShapeAcceptsContractFields(t *testing.T) {
 		EmbeddedSection    `yaml:",inline"`
 	}
 	var out, diagnostics bytes.Buffer
-	app := testharness.NewCLI(testharness.CLIOptions[distribution]{
+	app := cli.New(cli.Options[distribution]{
 		Stdout: &out, Stderr: &diagnostics,
 	})
 	defaults := func() string {

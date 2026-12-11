@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/cli"
 )
 
 func TestHelloSubcommand(t *testing.T) {
@@ -75,8 +75,8 @@ func TestHelloHostileName(t *testing.T) {
 func TestHelloUsage(t *testing.T) {
 	app := newCLI(nil, nil)
 	err := app.Run(context.Background(), []string{"hello"})
-	var coded *testharness.StatusError
-	if err == nil || !errors.As(err, &coded) || coded.Status != testharness.StatusUsage {
+	var coded *cli.StatusError
+	if err == nil || !errors.As(err, &coded) || coded.Status != cli.StatusUsage {
 		t.Fatalf("error = %v; want the invocation-error status", err)
 	}
 }

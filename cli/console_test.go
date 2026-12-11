@@ -1,4 +1,4 @@
-package testharness
+package cli
 
 import (
 	"bytes"

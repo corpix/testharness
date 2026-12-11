@@ -2,7 +2,6 @@ package testharness
 
 import (
 	"git.tatikoma.dev/corpix/testscript"
-	"github.com/urfave/cli/v3"
 	"golang.org/x/tools/txtar"
 )
 
@@ -26,9 +25,4 @@ type (
 	CommandError = testscript.CommandError
 	Execution    = testscript.Execution
 	Archive      = txtar.Archive
-)
-
-type (
-	Subcommand = cli.Command
-	Flag       = cli.Flag
 )
