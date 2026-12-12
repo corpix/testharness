@@ -145,16 +145,18 @@ func (s *Scope) finalize(deadline time.Time) error {
 	// bounds the whole join — a stuck operation does not consume the budget
 	// of its cooperative siblings. The remainder of the bound is shared
 	// with the child scopes drained afterwards.
+	var opErr error
 	for _, op := range s.ops {
 		// A reserved operation was never initiated: its statement released
 		// it, or a panicking handler left it behind — either way there is
 		// no live work to cancel.
-		op.cancelIfStarted(errScopeClosing)
+		if cleanupErr := op.cancelIfStarted(errScopeClosing); cleanupErr != nil {
+			opErr = joinErr(opErr, cleanupErr)
+		}
 	}
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	var stuck []string
-	var opErr error
 	expired := false
 	for _, op := range s.ops {
 		if op.collected {
@@ -438,7 +440,8 @@ func (s *Scope) reserve(name string, want expectedStatus, inv *Invocation) (*Ope
 		lineage := s.lineage
 		op.stopWatch = context.AfterFunc(lineage, func() {
 			op.mu.Lock()
-			var cleanups []func(context.Context)
+			var cleanups []func(context.Context) error
+			var cleanupCtx context.Context
 			var done func()
 			switch op.state {
 			case opReserved:
@@ -451,6 +454,7 @@ func (s *Scope) reserve(name string, want expectedStatus, inv *Invocation) (*Ope
 				// published value goes with the reservation.
 				op.clearValueLocked()
 				op.cancel(context.Canceled)
+				cleanupCtx = op.ctx
 				cleanups = op.takeCleanupsLocked()
 				op.discarded = true
 				op.state = opDone
@@ -460,13 +464,23 @@ func (s *Scope) reserve(name string, want expectedStatus, inv *Invocation) (*Ope
 			default:
 				op.cancel(context.Cause(lineage))
 			}
+			// The cleanups belong to the discard: the default branch only
+			// cancels a started operation, whose cleanups its own completion
+			// path runs. The discard's cleanups run with op.mu released: a
+			// cleanup may call back into its operation without deadlocking.
+			// Cancellation has already initiated the context-driven part;
+			// runCleanups cuts the callbacks free of it. A cleanup that
+			// returns an error or panics is recorded on the operation; the
+			// state is being torn down, so nothing else reports it here.
+			// The completion channel closes after the cleanups, so the
+			// discard is observed only once they have run.
 			op.mu.Unlock()
-			// Cancellation initiates context-driven cleanup; the registered
-			// cleanups run after it and complete before the discard is
-			// observed. A panicking cleanup is recovered; the state is being
-			// torn down, so a cleanup failure is not reportable here.
-			op.runCleanups(cleanups)
 			if done != nil {
+				if cleanupErr := op.runCleanups(cleanupCtx, cleanups); cleanupErr != nil {
+					op.mu.Lock()
+					op.cleanupErr = joinErr(op.cleanupErr, cleanupErr)
+					op.mu.Unlock()
+				}
 				done()
 			}
 		})
