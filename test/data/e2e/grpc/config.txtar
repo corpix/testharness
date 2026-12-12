@@ -1,0 +1,52 @@
+self 0 config defaults
+stdout '^grpc:$'
+
+self 0 -c config/suite.yaml config validate
+cmp stdout empty
+cmp stderr empty
+
+self 0 -c config/suite.yaml config show
+stdout '^  endpoints:$'
+stdout '    max-send-message-size: 0'
+stdout '    proto:'
+stdout 'schema/service.proto'
+
+self 0 config schema
+stdout '"max-recv-message-size":'
+stdout '"max-send-message-size":'
+stdout '"endpoints":'
+
+# The child finds schema/service.proto relative to config/suite.yaml.
+self 0 -c config/suite.yaml run -q -C work offline.txtar
+cmp stdout empty
+cmp stderr empty
+
+self 2 -c config/invalid.yaml config validate
+cmp stdout empty
+stderr 'field unknown not found'
+
+-- empty --
+-- config/suite.yaml --
+grpc:
+  defaults:
+    timeout: 5s
+    max-send-message-size: 0
+  endpoints:
+    offline:
+      target: localhost:1
+      proto: [schema/service.proto]
+-- config/schema/service.proto --
+syntax = "proto3";
+package configured;
+service Offline {}
+-- config/invalid.yaml --
+grpc:
+  endpoints:
+    broken:
+      unknown: true
+-- work/.keep --
+-- offline.txtar --
+with grpc connect offline do
+    list
+    stdout '^configured.Offline$'
+end

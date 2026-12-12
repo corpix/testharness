@@ -5,5 +5,5 @@ import "embed"
 
 // Files contains the VM suite's txtar fixtures.
 //
-//go:embed *.txtar
+//go:embed */*.txtar
 var Files embed.FS

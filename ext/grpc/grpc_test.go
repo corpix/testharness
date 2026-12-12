@@ -3,20 +3,10 @@ package grpc_test
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"io/fs"
-	"math/big"
 	"net"
 	"os"
-	"path/filepath"
-	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,41 +15,20 @@ import (
 	"git.tatikoma.dev/corpix/testharness/ext"
 	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
+	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
 	grpcdata "git.tatikoma.dev/corpix/testharness/test/data/grpc"
 	"git.tatikoma.dev/corpix/testscript"
 	"golang.org/x/tools/txtar"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/resolver"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
-	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 func pointer[T any](value T) *T { return &value }
 
-func listen(t testing.TB, network, address string) net.Listener {
+func fixture(t *testing.T, fixtures fs.FS, name string) *txtar.Archive {
 	t.Helper()
-	listener, err := net.Listen(network, address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	return listener
-}
-
-func tcpServer(t testing.TB, alpha bool, opts ...grpc.ServerOption) (*grpcserver.Server, string) {
-	t.Helper()
-	server := grpcserver.New(t, alpha, opts...)
-	listener := listen(t, "tcp4", "127.0.0.1:0")
-	server.Serve(t, listener)
-	return server, listener.Addr().String()
-}
-
-func fixture(t *testing.T, name string) *txtar.Archive {
-	t.Helper()
-	data, err := fs.ReadFile(grpcdata.Files, name)
+	data, err := fs.ReadFile(fixtures, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,36 +67,16 @@ func runFixture(t *testing.T, app *testharness.App, archive *txtar.Archive, env 
 }
 
 func TestGRPCFixtures(t *testing.T) {
-	server, address := tcpServer(t, false)
-	_, alpha := tcpServer(t, true)
-	dir := t.TempDir()
-	data, err := proto.Marshal(&descriptorpb.FileDescriptorSet{File: []*descriptorpb.FileDescriptorProto{protodesc.ToFileDescriptorProto(server.File)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "fixture.pb"), data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	addressEndpoint := client.Endpoint{Options: client.Options{Plaintext: pointer(true)}}
-	app := appFor(t, client.Config{
-		Defaults: client.Options{Timeout: pointer("5s"), Headers: pointer(map[string][]string{"authorization": {"invalid inherited token"}})},
-		Endpoints: map[string]client.Endpoint{
-			address:   addressEndpoint,
-			"main":    {Target: &address, Options: addressEndpoint.Options},
-			"alpha":   {Target: &alpha, Options: addressEndpoint.Options},
-			"limited": {Target: &address, Options: client.Options{Plaintext: pointer(true), MaxSend: pointer(int32(8)), MaxRecv: pointer(int32(16)), Protoset: pointer("fixture.pb")}},
-			"local":   {Target: &address, Options: client.Options{Plaintext: pointer(true), Protoset: pointer("fixture.pb")}},
-		},
-	})
+	cfg, dir, env := grpcserver.RPCFixtures(t)
+	app := appFor(t, cfg)
 	if err := app.Extensions().Override(client.Name, ext.GRPCOptions(client.WithConfigDirectory(dir))); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"rpc.txtar", "streams.txtar", "descriptors.txtar"} {
 		t.Run(name, func(t *testing.T) {
-			runFixture(t, app, fixture(t, name), "TCP="+address, "TOKEN=local-token")
+			runFixture(t, app, fixture(t, e2edata.Files, "grpc/"+name), env...)
 		})
 	}
-	runFixture(t, app, txtar.Parse([]byte("with grpc connect "+address+" do\ncall fixture.Service/Get\nstdout 'ready'\nend\n")))
 }
 
 type observedStream struct {
@@ -144,7 +93,7 @@ func (stream observedStream) RecvMsg(msg any) error {
 }
 
 func TestStreamCancellationAndTerminalRetention(t *testing.T) {
-	server, address := tcpServer(t, false)
+	server, address := grpcserver.TCP(t, false)
 	app := appFor(t, client.Config{Defaults: client.Options{Plaintext: pointer(true), Timeout: pointer("5s")}})
 	reading := make(chan struct{}, 1)
 	deadlines := make(chan context.Context, 3)
@@ -189,92 +138,19 @@ func TestStreamCancellationAndTerminalRetention(t *testing.T) {
 	})})); err != nil {
 		t.Fatal(err)
 	}
-	runFixture(t, app, fixture(t, "cancel.txtar"), "TARGET="+address)
+	runFixture(t, app, fixture(t, grpcdata.Files, "cancel.txtar"), "TARGET="+address)
 }
 
 func TestTransport(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix sockets in this fixture require a Unix platform")
-	}
-	ca, key, caPEM := makeCA(t)
-	serverTLS, _, _ := makeLeaf(t, ca, key, false)
-	_, clientPEM, clientKey := makeLeaf(t, ca, key, true)
-	_, tlsAddress := tcpServer(t, false, grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{serverTLS}})))
-	pool := x509.NewCertPool()
-	pool.AddCert(ca)
-	_, mutualAddress := tcpServer(t, false, grpc.Creds(credentials.NewTLS(&tls.Config{
-		Certificates: []tls.Certificate{serverTLS}, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert,
-	})))
-	server := grpcserver.New(t, false)
-	unixPath := filepath.Join(t.TempDir(), "socket")
-	server.Serve(t, listen(t, "unix", unixPath))
-	var abstract string
-	if runtime.GOOS == "linux" {
-		listener := listen(t, "unix", "@"+strings.ReplaceAll(t.Name(), "/", "-")+"-"+big.NewInt(time.Now().UnixNano()).String())
-		server.Serve(t, listener)
-		abstract = "unix-abstract:" + strings.TrimPrefix(listener.Addr().String(), "@")
-	}
-	archive := fixture(t, "transport.txtar")
-	archive.Files = append(archive.Files, txtar.File{Name: "ca.pem", Data: caPEM},
-		txtar.File{Name: "client.pem", Data: clientPEM}, txtar.File{Name: "client.key", Data: clientKey})
+	files, env := grpcserver.TransportFixtures(t)
+	archive := fixture(t, e2edata.Files, "grpc/transport.txtar")
+	archive.Files = append(archive.Files, files...)
 	app := appFor(t, client.Config{Defaults: client.Options{Timeout: pointer("3s")}})
-	runFixture(t, app, archive, "UNIX=unix://"+unixPath, "ABSTRACT="+abstract, "TLS="+tlsAddress, "MTLS="+mutualAddress)
-}
-
-func makeCA(t *testing.T) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ca, key, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-}
-
-func makeLeaf(t *testing.T, ca *x509.Certificate, signer *ecdsa.PrivateKey, isClient bool) (tls.Certificate, []byte, []byte) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, DNSNames: []string{"fixture.local"},
-	}
-	if isClient {
-		template.SerialNumber = big.NewInt(3)
-		template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, ca, &key.PublicKey, signer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
-	cert, err := tls.X509KeyPair(certPEM, keyPEM)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cert, certPEM, keyPEM
+	runFixture(t, app, archive, env...)
 }
 
 func TestCancelScopedStreamAcquisition(t *testing.T) {
-	_, address := tcpServer(t, false)
+	_, address := grpcserver.TCP(t, false)
 	app := appFor(t, client.Config{Defaults: client.Options{Plaintext: pointer(true)}})
 	entered := make(chan struct{})
 	interceptor := func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
@@ -338,7 +214,7 @@ func (fixedResolver) ResolveNow(resolver.ResolveNowOptions) {}
 func (fixedResolver) Close()                                {}
 
 func TestProgrammaticOptions(t *testing.T) {
-	_, address := tcpServer(t, false)
+	_, address := grpcserver.TCP(t, false)
 	app := appFor(t, client.Config{})
 	var dialed atomic.Bool
 	dialer := func(ctx context.Context, address string) (net.Conn, error) {

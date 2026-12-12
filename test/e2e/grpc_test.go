@@ -3,17 +3,119 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
+	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
+	"git.tatikoma.dev/corpix/testharness/internal/test"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/tools/txtar"
 )
+
+func TestGRPCConfig(t *testing.T) {
+	test.Run(t, e2edata.Files, "grpc/config.txtar", harness)
+}
+
+func TestGRPCRPCs(t *testing.T) {
+	cfg, dir, env := grpcserver.RPCFixtures(t)
+	for _, name := range []string{"rpc", "streams", "descriptors"} {
+		t.Run(name, func(t *testing.T) {
+			runGRPCFixture(t, name, cfg, dir, nil, env)
+		})
+	}
+}
+
+func TestGRPCTransport(t *testing.T) {
+	files, env := grpcserver.TransportFixtures(t)
+	timeout := "5s"
+	cfg := client.Config{Defaults: client.Options{Timeout: &timeout}}
+	runGRPCFixture(t, "transport", cfg, t.TempDir(), files, env)
+}
+
+func runGRPCFixture(t *testing.T, name string, cfg client.Config, configDir string, files []txtar.File, env []string) {
+	t.Helper()
+	data, err := e2edata.Files.ReadFile("grpc/" + name + ".txtar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := txtar.Parse(data)
+	archive.Files = append(archive.Files, files...)
+	script := writeScript(t, string(txtar.Format(archive)))
+	config := filepath.Join(configDir, name+".yaml")
+	data, err = yaml.Marshal(struct {
+		GRPC client.Config `yaml:"grpc"`
+	}{GRPC: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, harness, "-c", config, "run", "-v", "-C", t.TempDir(), script)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), env...)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+}
+
+func TestGRPCSignalCancellation(t *testing.T) {
+	server, address := grpcserver.TCP(t, false)
+	source, err := e2edata.Files.ReadFile("grpc/signal.txtar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := writeScript(t, string(source))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, harness, "run", "-v", script)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "TCP="+address)
+	var log bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &log, &log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+
+	select {
+	case <-server.Started:
+	case err := <-done:
+		t.Fatalf("client exited before the stream reached the server: %v\n%s", err, &log)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 130 {
+			t.Fatalf("expected exit status 130, got %v\n%s", err, &log)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case <-server.Stopped:
+	case <-ctx.Done():
+		t.Fatal("SIGINT did not cancel the stream on the server")
+	}
+}
 
 func TestGRPCNamespaceReconnect(t *testing.T) {
 	name, _ := netns(t, "grpc")
@@ -22,7 +124,7 @@ func TestGRPCNamespaceReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := e2edata.Files.ReadFile("grpc-namespace.txtar")
+	source, err := e2edata.Files.ReadFile("grpc/namespace.txtar")
 	if err != nil {
 		t.Fatal(err)
 	}

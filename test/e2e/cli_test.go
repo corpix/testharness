@@ -19,7 +19,7 @@ import (
 )
 
 func TestCLISmoke(t *testing.T) {
-	test.Run(t, e2edata.Files, "cli.txtar", harness)
+	test.Run(t, e2edata.Files, "cli/run.txtar", harness)
 }
 
 // TestCLISignalCancellation drives SIGINT through the process boundary while

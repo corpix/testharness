@@ -1,5 +1,5 @@
 grpc connect alpha &alpha
-grpc connect $TCP --plaintext --connect-timeout 5s &main
+grpc connect $TCP --connect-timeout 5s &main
 
 grpc call *main fixture.Service/Get &get
 grpc call *alpha fixture.Service/Get --data '{"value":"alpha"}'

@@ -1,0 +1,4 @@
+grpc connect $TCP --plaintext --connect-timeout 5s &conn
+grpc stream *conn fixture.Service/Watch &stream
+grpc send *stream --data '{"value":"pending"}'
+grpc recv *stream
