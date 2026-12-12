@@ -241,27 +241,6 @@ A driver archive uses `self STATUS [ARG...]` to invoke the tested CLI and
 assert its exit status and streams. A standalone archive is the script
 passed directly to the API or CLI.
 
-## Dependencies
-
-Dependencies are added only when harness functionality requires them. The
-resolved module set is vendored and `vendor/` is committed: the nix
-derivations build from it without a module fetch. A vendored tree in THIS
-repository does not propagate to consumers — Go ignores `vendor/` in
-dependency modules — so downstream modules still resolve dependencies
-normally and must repeat the netlink fork replacement below.
-
-- `git.tatikoma.dev/corpix/testscript` — the execution engine.
-- `git.tatikoma.dev/corpix/atlas` — infrastructure primitives; `ns` is built
-  on `atlas/net`. The Atlas `go.mod` replaces `github.com/vishvananda/netlink`
-  with the corpix fork, and Go module replacements are not inherited by
-  consumers: every module that imports testharness repeats
-  `replace github.com/vishvananda/netlink => git.tatikoma.dev/corpix/netlink ...`.
-- `github.com/urfave/cli/v3` — the CLI layer (`cli` package).
-- `go.yaml.in/yaml/v3`, `github.com/creasty/defaults`,
-  `github.com/swaggest/jsonschema-go` — typed configuration and schema.
-- `github.com/fatih/color`, `github.com/mattn/go-isatty` — terminal labels.
-- `golang.org/x/tools` — txtar, the script container format.
-
 ## Native gRPC
 
 The standard toolbox includes a dynamic gRPC client. It uses server reflection
