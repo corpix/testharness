@@ -1,0 +1,17 @@
+ns $NS do
+    with grpc connect $ABSTRACT --plaintext --timeout 10s do
+        call fixture.Service/Get
+        stdout '"ready":true'
+    end
+end
+
+ns $NS grpc connect $TARGET --plaintext --timeout 15s --connect-timeout 10s &conn
+grpc call *conn fixture.Service/Get
+stdout '"ready":true'
+exec readlink /proc/self/ns/net
+stdout $ORIGIN
+exec sh -c 'touch "$GATE/rotate"; while [ ! -f "$GATE/ready" ]; do sleep 0.02; done'
+grpc call *conn fixture.Service/Get --wait-for-ready
+stdout '"ready":true'
+cancel *conn
+wait *conn

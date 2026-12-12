@@ -17,12 +17,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"reflect"
 	"syscall"
 	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testscript"
 	urfave "github.com/urfave/cli/v3"
 	"go.yaml.in/yaml/v3"
@@ -195,6 +197,9 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 		if err := (*cfg).StandardConfig().NS.Validate(); err != nil {
 			return err
 		}
+		if err := (*cfg).StandardConfig().GRPC.Validate(); err != nil {
+			return err
+		}
 		if opts.Validate != nil {
 			return opts.Validate(cfg)
 		}
@@ -234,6 +239,11 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 		app, err := testharness.New(cfg.StandardConfig())
 		if err != nil {
 			return ctx, err
+		}
+		if cmd.IsSet("config") {
+			if err := app.Extensions().Override(grpc.Name, grpc.WithConfigDirectory(filepath.Dir(cmd.String("config")))); err != nil {
+				return ctx, err
+			}
 		}
 		if opts.Configure != nil {
 			if err := opts.Configure(app, &cfg); err != nil {

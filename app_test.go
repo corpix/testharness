@@ -116,12 +116,12 @@ func TestEngineExposesRegistration(t *testing.T) {
 	}
 }
 
-func TestStandardToolboxInstallsNS(t *testing.T) {
+func TestStandardToolboxInstallsBuiltins(t *testing.T) {
 	app := newApp(t)
 	if _, ok := app.Extensions().Get(ns.Name); !ok {
 		t.Fatal("the ns extension is not registered")
 	}
-	if got, want := strings.Join(app.Extensions().Names(), ","), ns.Name; got != want {
+	if got, want := strings.Join(app.Extensions().Names(), ","), "grpc,ns"; got != want {
 		t.Errorf("Names = %q; want %q", got, want)
 	}
 }

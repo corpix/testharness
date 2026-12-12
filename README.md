@@ -253,3 +253,101 @@ normally and must repeat the netlink fork replacement below.
   `github.com/swaggest/jsonschema-go` — typed configuration and schema.
 - `github.com/fatih/color`, `github.com/mattn/go-isatty` — terminal labels.
 - `golang.org/x/tools` — txtar, the script container format.
+
+## Native gRPC
+
+The standard toolbox includes a dynamic gRPC client. It uses server reflection
+by default and also accepts a binary descriptor set or protobuf source files.
+No generated client or external gRPC tool is needed.
+
+```text
+with grpc connect master do
+    call example.v1.Master/GetState
+    stdout '"ready":true'
+    list
+    describe example.v1.Master
+
+    with stream example.v1.Master/Watch do
+        send --data '{"filter":"network"}'
+        close-send
+        recv
+        stdout '"type":"created"'
+        finish
+    end
+end
+```
+
+A named connection uses `grpc connect TARGET &conn` and passes `*conn` to
+`grpc call`, `grpc stream`, `grpc list`, or `grpc describe`. Named streams
+likewise pass their reference to `grpc send`, `grpc recv`, `grpc close-send`,
+and `grpc finish`. Unary calls, sends and receives can run in the background.
+Use `wait *name` to collect their output. Use `cancel *name` and then
+`wait *name` to release a named connection or abandon a named stream.
+
+`grpc connect` accepts native grpc-go targets, including TCP, DNS, Unix sockets
+and Linux abstract sockets. The channel is lazy by default. A positive
+`--connect-timeout` waits for initial transport readiness. `--timeout`
+sets the RPC deadline and bounds the full lifetime of a streaming RPC.
+`--wait-for-ready` allows an RPC to wait for a usable transport. TLS with
+certificate and hostname verification is the default. Use `--cacert` for
+a custom trust pool, `--cert` and `--key` for client authentication, and
+`--authority` to override authority. `--insecure` keeps TLS and disables
+verification, while `--plaintext` selects an unencrypted connection.
+
+Put shared settings in `testharness.yaml`:
+
+```yaml
+grpc:
+  defaults:
+    timeout: 10s
+    max-recv-message-size: 4194304
+  endpoints:
+    master:
+      target: unix:///run/master.sock
+      plaintext: true
+      protoset: descriptors/master.pb
+    api.example.com:443:
+      cacert: certs/ca.pem
+      cert: certs/client.pem
+      key: certs/client.key
+      timeout: 30s
+```
+
+An endpoint key is an exact match and also becomes the target when `target`
+is absent. The defaults, endpoint settings, connect flags, and applicable RPC
+flags apply in that order. Explicit booleans such as `--plaintext=false` and
+empty paths such as `--cacert=` can clear inherited settings. Zero for either
+message-size limit restores grpc-go's native default. Use `--reflection` to
+replace local descriptors, or use repeated `--proto FILE` and
+`--import-path DIR` to compile source files. Paths in YAML are relative to the
+configuration directory. Script file flags are relative to the script's
+current working directory. Targets retain native gRPC semantics.
+
+Response messages are protobuf JSON on stdout. `--expect-code` asserts an
+RPC's terminal status, and `--show-status` on `call` or `finish` writes
+headers, trailers and status details as JSON on stderr. A write and a read
+can run concurrently. Canceling an active background send or receive
+interrupts the entire stream. `finish` verifies terminal status and
+preserves the next unread response for a subsequent `recv` if one is
+available. Finish a named stream before collecting it with `wait`.
+Status assertions reject known local errors and use native trailer evidence
+for non-OK statuses. grpc-go cannot always distinguish a peer-generated
+status from a library error that races with trailers.
+
+Outgoing metadata uses `--header KEY:VALUE`. Higher layers replace values
+for keys they supply. Use `--clear-header KEY` or `--clear-headers` to
+remove inherited values. The testscript transcript can show expanded command
+arguments in errors. Use the programmatic per-RPC credential option to keep
+credentials out of script arguments.
+
+A client opened inside Linux `ns` retains that namespace for socket creation
+and reconnects after the block returns. Isolated DNS resolves A and AAAA
+records through namespace-bound sockets. A target such as
+`dns://10.0.0.53/service.example:443` selects a literal nameserver.
+The isolated path uses the process's resolver files and has no built-in
+SRV, DNS service-config, or environment proxy support. Outside isolation
+grpc-go's native resolver and proxy behavior applies.
+
+Use local descriptors if the server allows only one concurrent HTTP/2 stream
+and a streaming RPC needs to discover an uncached `Any` or extension type.
+Reflection type discovery uses the same channel as the RPC.

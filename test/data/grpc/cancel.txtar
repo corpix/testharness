@@ -1,0 +1,40 @@
+grpc connect $TARGET &conn
+grpc stream *conn fixture.Service/Watch &blocked
+grpc send *blocked --data '{"value":"pending"}'
+entered
+grpc recv *blocked &read
+reading
+! grpc recv *blocked
+cancel *read
+wait *read
+stopped
+cancel *blocked
+wait *blocked
+
+grpc stream *conn fixture.Service/Watch &terminal
+grpc send *terminal --data '{"value":"reject"}'
+! grpc recv *terminal
+cancel *conn
+wait *conn
+grpc finish *terminal --expect-code PermissionDenied
+wait *terminal
+
+grpc connect $TARGET &conn
+grpc stream *conn fixture.Service/Watch --timeout 1s &expired
+grpc send *expired --data '{"value":"reject"}'
+! grpc recv *expired
+deadline
+grpc finish *expired --expect-code PermissionDenied
+wait *expired
+cancel *conn
+wait *conn
+
+grpc connect $TARGET &conn
+grpc stream *conn fixture.Service/Watch &orphan
+grpc send *orphan --data '{"value":"pending"}'
+entered
+cancel *conn
+wait *conn
+stopped
+cancel *orphan
+wait *orphan

@@ -1,0 +1,67 @@
+grpc connect alpha &alpha
+grpc connect $TCP --plaintext --connect-timeout 5s &main
+
+grpc call *main fixture.Service/Get &get
+grpc call *alpha fixture.Service/Get --data '{"value":"alpha"}'
+stdout '"value":"alpha"'
+wait *get
+cmp stdout ready.json
+
+with grpc connect main do
+    list
+    stdout '^fixture.Service$'
+    list fixture.Service
+    cmp stdout methods.txt
+    describe fixture.Service
+    stdout 'rpc Watch'
+    describe fixture.Service/Get
+    stdout 'rpc Get'
+    call fixture.Service/Get --file request.json
+    stdout '"time":"2026-01-01T00:00:00Z"'
+    stdout '"@type":"type.googleapis.com/fixture.Message"'
+    call fixture.Service/Auth --header 'authorization:Bearer '$TOKEN
+    cmp stdout ready.json
+    call fixture.Service/Auth --expect-code Unauthenticated
+    call fixture.Service/Reject --expect-code NotFound --show-status
+    cmp stdout empty
+    stderr '"x-fixture":\["header"\]'
+    stderr '"x-fixture":\["trailer"\]'
+    stderr '"sample-bin":\["AAE="\]'
+    stderr '"code":"NotFound"'
+    stderr '"message":"fixture missing"'
+    stderr '"value":"fixture detail"'
+    ! call fixture.Service/Reject --expect-code PermissionDenied
+    ! call fixture.Service/Get --data '{"unknown":true}' --expect-code InvalidArgument
+end
+
+with grpc connect limited do
+    ! call fixture.Service/Large --expect-code ResourceExhausted
+    ! call fixture.Service/Get --data '{"value":"this cannot fit in eight bytes"}' --expect-code ResourceExhausted
+end
+with grpc connect limited --max-send-message-size=0 --max-recv-message-size=0 do
+    call fixture.Service/Large
+    stdout '"value":"xxx'
+    call fixture.Service/Get --data '{"value":"this can exceed eight bytes"}'
+    stdout 'this can exceed eight bytes'
+end
+
+cancel *main
+cancel *alpha
+wait *main *alpha
+-- ready.json --
+{"ready":true}
+-- empty --
+-- methods.txt --
+fixture.Service/Auth
+fixture.Service/Exchange
+fixture.Service/Get
+fixture.Service/Large
+fixture.Service/Reject
+fixture.Service/Upload
+fixture.Service/Watch
+-- request.json --
+{
+    "value": "payload",
+    "time": "2026-01-01T00:00:00Z",
+    "detail": {"@type": "type.googleapis.com/fixture.Message", "value": "dynamic"}
+}

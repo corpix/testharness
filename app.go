@@ -33,7 +33,7 @@ type App struct {
 // packages registered — and returns an application over the result. To start
 // from the standard defaults, use Defaults[Config].
 func New(cfg Config) (*App, error) {
-	exts, err := ext.Toolbox(cfg.NS)
+	exts, err := ext.Toolbox(cfg.NS, cfg.GRPC)
 	if err != nil {
 		return nil, err
 	}

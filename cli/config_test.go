@@ -36,7 +36,11 @@ func TestConfigSelection(t *testing.T) {
 		{[]string{"-c", "alternate.yaml", "run", "-q", "-C", t.TempDir(), "launch.txtar"}, ""},
 	} {
 		stdout, stderr, err := inProcess(t, tt.args...)
-		if err != nil || stderr.Len() != 0 || stdout.String() != tt.want {
+		got := stdout.String()
+		if tt.want != "" {
+			got, _, _ = strings.Cut(got, "grpc:\n")
+		}
+		if err != nil || stderr.Len() != 0 || got != tt.want {
 			t.Errorf("%v: stdout=%q stderr=%q error=%v; want %q", tt.args, stdout, stderr, err, tt.want)
 		}
 	}

@@ -1,0 +1,28 @@
+with grpc connect $UNIX --plaintext do
+    call fixture.Service/Get
+    stdout '"ready":true'
+end
+[GOOS:linux] grpc connect $ABSTRACT --plaintext &abstract
+[GOOS:linux] grpc call *abstract fixture.Service/Get
+[GOOS:linux] stdout '"ready":true'
+[GOOS:linux] cancel *abstract
+[GOOS:linux] wait *abstract
+
+with grpc connect $TLS --cacert ca.pem --authority fixture.local do
+    call fixture.Service/Get
+    stdout '"ready":true'
+end
+with grpc connect $TLS --insecure do
+    call fixture.Service/Get
+    stdout '"ready":true'
+end
+with grpc connect $TLS do
+    ! call fixture.Service/Get --expect-code Unavailable
+end
+with grpc connect $MTLS --cacert ca.pem --cert client.pem --key client.key --authority fixture.local do
+    call fixture.Service/Get
+    stdout '"ready":true'
+end
+with grpc connect $MTLS --cacert ca.pem --authority fixture.local do
+    ! call fixture.Service/Get --expect-code Unavailable
+end

@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/ext/ns"
 	"github.com/creasty/defaults"
 )
@@ -11,7 +12,8 @@ import (
 // Config contains the standard distribution's settings. Custom distributions
 // embed it with yaml:",inline" alongside their own typed sections.
 type Config struct {
-	NS ns.Config `yaml:"ns"`
+	NS   ns.Config   `yaml:"ns"`
+	GRPC grpc.Config `yaml:"grpc"`
 }
 
 // Distribution is the constraint a composed configuration satisfies by

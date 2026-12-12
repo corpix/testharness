@@ -1,0 +1,41 @@
+with grpc connect local do
+    list
+    cmp stdout service.txt
+    call fixture.Service/Get
+    stdout '"ready":true'
+end
+
+with grpc connect local --reflection do
+    list
+    stdout 'grpc.reflection.v1.ServerReflection'
+end
+
+with grpc connect local --proto src/first.proto --proto src/second.proto --import-path src do
+    call fixture.Service/Get --data '{"time":"2026-01-01T00:00:00Z"}'
+    stdout '"time":"2026-01-01T00:00:00Z"'
+    describe fixture.Message
+    stdout 'google.protobuf.Timestamp'
+end
+
+! grpc connect local --protoset absent.pb &reuse
+grpc connect local &reuse
+cancel *reuse
+wait *reuse
+-- service.txt --
+fixture.Service
+-- src/first.proto --
+syntax = "proto3";
+package fixture;
+import "second.proto";
+service Service {
+    rpc Get(Message) returns (Message);
+}
+-- src/second.proto --
+syntax = "proto3";
+package fixture;
+import "google/protobuf/timestamp.proto";
+message Message {
+    string value = 1;
+    bool ready = 2;
+    google.protobuf.Timestamp time = 3;
+}

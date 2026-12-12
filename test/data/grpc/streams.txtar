@@ -1,0 +1,72 @@
+with grpc connect main do
+    with stream fixture.Service/Watch do
+        send
+        close-send
+        ! finish
+        ! finish
+        recv
+        cmp stdout created.json
+        recv
+        cmp stdout updated.json
+        finish --show-status
+        stderr '"code":"OK"'
+    end
+
+    with stream fixture.Service/Watch do
+        send --data '{"value":"reject"}'
+        ! recv
+        finish --expect-code PermissionDenied
+    end
+
+    with stream fixture.Service/Upload do
+        send --data '{"value":"first"}' &first
+        wait *first
+        send --file second.json
+        close-send
+        ! finish
+        recv
+        cmp stdout upload.json
+        finish
+    end
+
+    with stream fixture.Service/Exchange do
+        recv &pong
+        send --data '{"value":"ping"}' &ping
+        wait *ping
+        wait *pong
+        cmp stdout ping.json
+        close-send
+        finish
+    end
+end
+
+grpc connect main &conn
+grpc stream *conn fixture.Service/Watch &events
+grpc stream *conn fixture.Service/Exchange &other
+grpc send *events
+grpc close-send *events
+grpc recv *events &created
+grpc send *other --data '{"value":"also active"}'
+grpc recv *other
+stdout 'also active'
+wait *created
+cmp stdout created.json
+grpc recv *events
+cmp stdout updated.json
+grpc finish *events
+wait *events
+grpc close-send *other
+grpc finish *other
+wait *other
+cancel *conn
+wait *conn
+-- created.json --
+{"value":"created"}
+-- updated.json --
+{"value":"updated"}
+-- upload.json --
+{"value":"first+second"}
+-- ping.json --
+{"value":"ping"}
+-- second.json --
+{"value":"second"}
