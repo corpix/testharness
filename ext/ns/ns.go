@@ -21,7 +21,7 @@
 // subprocess started by exec inherits the namespace, so
 //
 //	ns example exec probe &srv
-//	wait srv
+//	wait *srv
 //
 // runs probe inside the namespace and collects its output, including the block
 // form, where the operation outlives the block. Canceling such an operation
