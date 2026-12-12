@@ -3,7 +3,7 @@ module git.tatikoma.dev/corpix/testharness
 go 1.27.0
 
 require (
-	git.tatikoma.dev/corpix/atlas v0.0.0-20261212133139-ee27b792044f
+	git.tatikoma.dev/corpix/atlas v0.0.0-20261212134338-3e60a541dbb9
 	git.tatikoma.dev/corpix/testscript v0.0.0-20261212130757-29b357753dab
 	github.com/creasty/defaults v1.8.0
 	github.com/fatih/color v1.19.0
