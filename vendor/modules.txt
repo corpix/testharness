@@ -2,7 +2,7 @@
 ## explicit; go 1.26.0
 git.tatikoma.dev/corpix/atlas/errors
 git.tatikoma.dev/corpix/atlas/net
-# git.tatikoma.dev/corpix/testscript v0.0.0-20261212104414-b26626770ad5
+# git.tatikoma.dev/corpix/testscript v0.0.0-20261212130757-29b357753dab
 ## explicit; go 1.27.0
 git.tatikoma.dev/corpix/testscript
 git.tatikoma.dev/corpix/testscript/internal/diff
