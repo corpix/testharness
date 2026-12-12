@@ -1,6 +1,6 @@
 //go:build linux
 
-package grpcns_test
+package grpc_test
 
 import (
 	"bytes"
@@ -18,10 +18,11 @@ import (
 	"golang.org/x/tools/txtar"
 )
 
-func TestMain(m *testing.M) { namespace.Main(m) }
-
 func TestNamespaceNetwork(t *testing.T) {
-	namespace.Require(t)
+	namespace.Run(t, testNamespaceNetwork)
+}
+
+func testNamespaceNetwork(t *testing.T) {
 	dir := namespace.Named(t, "isolated")
 	entry := filepath.Join(dir, "isolated")
 	servers := grpcserver.InNamespace(t, entry)

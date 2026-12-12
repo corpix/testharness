@@ -14,14 +14,17 @@ package namespace
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 )
@@ -29,6 +32,7 @@ import (
 const (
 	envInside = "TESTNS_INSIDE"
 	envHolder = "TESTNS_HOLDER"
+	envTest   = "TESTNS_TEST"
 )
 
 // Available reports whether the running test process can enter network
@@ -38,10 +42,7 @@ var Available = false
 // Main runs m, re-executing inside user and network namespaces when needed.
 func Main(m *testing.M) {
 	if os.Getenv(envHolder) != "" {
-		// Namespace holder: started by Named with a fresh network namespace,
-		// it stays alive while its stdin pipe is open.
-		fmt.Println("ready")
-		_, _ = io.Copy(io.Discard, os.Stdin)
+		hold()
 		os.Exit(0)
 	}
 	switch {
@@ -55,10 +56,62 @@ func Main(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// Run executes one test in a disposable network namespace. The selected
+// test is re-executed by name, leaving the rest of the test package alone.
+func Run(t *testing.T, run func(*testing.T)) {
+	t.Helper()
+	name := t.Name()
+	if os.Getenv(envTest) == name {
+		if os.Getenv(envHolder) != "" {
+			hold()
+			return
+		}
+		run(t)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	for _, attrs := range []*syscall.SysProcAttr{
+		userNamespaceAttrs(),
+		{Cloneflags: syscall.CLONE_NEWNET},
+	} {
+		child := exec.CommandContext(ctx, "/proc/self/exe", testFilter(name), "-test.v")
+		child.Env = append(os.Environ(), envInside+"=1", envTest+"="+name)
+		child.SysProcAttr = attrs
+		output, err := child.CombinedOutput()
+		if err == nil {
+			t.Logf("%s", output)
+			return
+		}
+		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) ||
+			errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOSYS) ||
+			errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EUSERS) {
+			continue
+		}
+		t.Fatalf("namespace test: %v\n%s", err, output)
+	}
+	t.Skip("network namespaces unavailable: the kernel refused user namespaces and the process lacks CAP_SYS_ADMIN")
+}
+
+func testFilter(name string) string {
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(part) + "$"
+	}
+	return "-test.run=" + strings.Join(parts, "/")
+}
+
+// A holder stays alive while its stdin pipe is open.
+func hold() {
+	fmt.Println("ready")
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
 // Require skips the test unless network namespaces are enterable.
 func Require(t testing.TB) {
 	t.Helper()
-	if !Available {
+	if !Available && os.Getenv(envInside) == "" {
 		t.Skip("network namespaces unavailable: the kernel refused user namespaces and the process lacks CAP_SYS_ADMIN")
 	}
 }
@@ -82,9 +135,7 @@ func NamedIn(t testing.TB, dir, name string) {
 	t.Helper()
 	Require(t)
 
-	holder := exec.Command("/proc/self/exe")
-	holder.Env = append(os.Environ(), envHolder+"=1")
-	holder.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET}
+	holder := holderCommand()
 	pipe, err := holder.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -115,12 +166,21 @@ func NamedIn(t testing.TB, dir, name string) {
 	}
 }
 
+func holderCommand() *exec.Cmd {
+	var args []string
+	if name := os.Getenv(envTest); name != "" {
+		args = append(args, testFilter(name))
+	}
+	holder := exec.Command("/proc/self/exe", args...)
+	holder.Env = append(os.Environ(), envHolder+"=1")
+	holder.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET}
+	return holder
+}
+
 // canEnter reports whether the process can create a network namespace, which
 // is exactly the privilege entering one needs.
 func canEnter() bool {
-	probe := exec.Command("/proc/self/exe")
-	probe.Env = append(os.Environ(), envHolder+"=1")
-	probe.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET}
+	probe := holderCommand()
 	if err := probe.Start(); err != nil {
 		return false
 	}
@@ -139,12 +199,7 @@ func reexecOrSkip(m *testing.M) {
 	}
 	inner := exec.Command(exe, os.Args[1:]...)
 	inner.Env = append(os.Environ(), envInside+"=1")
-	inner.SysProcAttr = &syscall.SysProcAttr{
-		Cloneflags:                 syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
-		UidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
-		GidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
-		GidMappingsEnableSetgroups: false,
-	}
+	inner.SysProcAttr = userNamespaceAttrs()
 	inner.Stdin, inner.Stdout, inner.Stderr = os.Stdin, os.Stdout, os.Stderr
 	runErr := inner.Run()
 	var exit *exec.ExitError
@@ -158,4 +213,13 @@ func reexecOrSkip(m *testing.M) {
 		return
 	}
 	os.Exit(0)
+}
+
+func userNamespaceAttrs() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{
+		Cloneflags:                 syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
+		UidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+		GidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+		GidMappingsEnableSetgroups: false,
+	}
 }

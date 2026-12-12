@@ -65,6 +65,9 @@ import the standard library as `stderrors "errors"` alongside.
 
 - Exercise commands through the public API and script fixtures; keep tests
   deterministic and close every `testscript.State` after execution.
+- Keep Go tests beside the code they exercise. Add a directory under
+  `./test` only with a strong reason, such as a separate test environment
+  that existing paths cannot represent. Explain that reason in the change.
 - Keep test fixtures under `test/data` and shared test helpers under
   `internal/test`. Scripts and fixtures use the `.txtar` extension; script
   execution stays extension-agnostic.
