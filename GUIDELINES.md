@@ -35,12 +35,11 @@ import the standard library as `stderrors "errors"` alongside.
   `Install` on an engine — keeps its typed configuration and validation in
   its own package, and accepts reconfiguration through `ext.Option` when it
   implements `ext.Configurable`. A standard extension is a builtin: it
-  registers its builder with `ext.Register` from `init`, so
-  importing the package — which the standard Config's section types do —
-  installs it, and `ext.Toolbox` builds the toolbox from the configuration
-  sections `New` passes. The root package holds no concrete extension
-  initialization. Domain-specific commands and settings belong to custom
-  distributions.
+  registers its builder from `init` using `ext.Register` or
+  `ext.RegisterWithOptions`. Importing the package registers the builder.
+  `ext.BuildRegistry` passes each typed configuration section and shared
+  build options to its builder. Domain-specific commands and settings belong
+  to custom distributions.
 - The application's registry is `App.Extensions()`: `Register`,
   `MustRegister`, `Unregister`, `MustUnregister`, `Override`,
   `MustOverride` before the engine is materialized; the registry freezes

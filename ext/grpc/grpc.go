@@ -108,7 +108,12 @@ func WithResolvers(builders ...resolver.Builder) Option {
 }
 
 func init() {
-	ext.Register(func(config Config) (ext.Extension, error) { return New(config) })
+	ext.RegisterWithOptions(func(config Config, opts ext.BuildOptions) (ext.Extension, error) {
+		if opts.ConfigDirectory == "" {
+			return New(config)
+		}
+		return New(config, WithConfigDirectory(opts.ConfigDirectory))
+	})
 }
 
 // New validates configuration and constructs an extension.
@@ -116,7 +121,7 @@ func New(config Config, options ...Option) (*Extension, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	dir, err := filepath.Abs(config.directory)
+	dir, err := filepath.Abs(".")
 	if err != nil {
 		return nil, err
 	}

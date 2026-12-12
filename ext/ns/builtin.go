@@ -5,7 +5,7 @@ import (
 )
 
 // The ns package is a standard toolbox builtin: importing it installs its
-// builder, and ext.Toolbox builds the extension from a Config section. The
+// builder, and ext.BuildRegistry builds the extension from a Config section. The
 // standard configuration keeps this import alive through its ns field.
 func init() {
 	ext.Register(func(cfg Config) (ext.Extension, error) {

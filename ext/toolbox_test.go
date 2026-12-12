@@ -147,3 +147,25 @@ type toolboxExtension struct{ name string }
 
 func (e *toolboxExtension) Name() string                     { return e.name }
 func (e *toolboxExtension) Install(*testscript.Engine) error { return nil }
+
+func TestBuildRegistryWithOptions(t *testing.T) {
+	type section struct{ Name string }
+	directory := t.TempDir()
+	ext.RegisterWithOptions(func(cfg section, opts ext.BuildOptions) (ext.Extension, error) {
+		if opts.ConfigDirectory != directory {
+			return nil, errors.Errorf("config directory = %q, want %q", opts.ConfigDirectory, directory)
+		}
+		return &toolboxExtension{name: cfg.Name}, nil
+	})
+
+	reg, err := ext.BuildRegistry(ext.BuildOptions{ConfigDirectory: directory},
+		section{Name: "configured"}, ns.Config{Directory: nsTestDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"configured", ns.Name} {
+		if _, ok := reg.Get(name); !ok {
+			t.Errorf("missing extension %q", name)
+		}
+	}
+}

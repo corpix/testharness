@@ -28,7 +28,7 @@ type App struct {
 	buildErr error
 }
 
-// New installs the standard toolbox — ext.Toolbox builds the standard
+// New installs the standard toolbox — ext.BuildRegistry builds the standard
 // extensions from the effective configuration, using the builders their
 // packages registered — and returns an application over the result. To start
 // from the standard defaults, use Defaults[Config].
@@ -45,7 +45,7 @@ type AppOptions struct {
 
 // NewWithOptions constructs an application using the supplied runtime settings.
 func NewWithOptions(cfg Config, opts AppOptions) (*App, error) {
-	exts, err := ext.Toolbox(cfg.NS, cfg.GRPC.WithConfigDirectory(opts.ConfigDirectory))
+	exts, err := ext.BuildRegistry(ext.BuildOptions{ConfigDirectory: opts.ConfigDirectory}, cfg.NS, cfg.GRPC)
 	if err != nil {
 		return nil, err
 	}

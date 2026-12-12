@@ -7,21 +7,30 @@ import (
 	"git.tatikoma.dev/corpix/atlas/errors"
 )
 
-// The standard toolbox builders, keyed by the configuration section type
-// each claims. Extension packages register from their init functions, which
-// all run before any use of the toolbox; the mutex keeps later registrations
-// — test packages, embedding hosts — safe against concurrent Toolbox calls.
+// Builders are keyed by the configuration section type they claim.
 var (
 	buildersMu sync.RWMutex
-	builders   = map[reflect.Type]func(section any) (Extension, error){}
+	builders   = map[reflect.Type]func(section any, opts BuildOptions) (Extension, error){}
 )
 
-// Register installs how the standard toolbox builds an extension from a
-// configuration section of type S. Standard extension packages call it from
-// init: importing the package installs its builder, and Toolbox builds the
-// extension from the matching section. Registering a builder for an already
-// claimed section type is a defect and panics.
+// BuildOptions supplies shared inputs to registered builders.
+type BuildOptions struct {
+	// ConfigDirectory is the directory of the loaded configuration file.
+	// An empty directory leaves path resolution to the builder's defaults.
+	ConfigDirectory string
+}
+
+// Register installs a builder for configuration sections of type S.
+// Registering another builder for S panics.
 func Register[S any](build func(S) (Extension, error)) {
+	RegisterWithOptions(func(section S, _ BuildOptions) (Extension, error) {
+		return build(section)
+	})
+}
+
+// RegisterWithOptions installs a builder that also accepts shared build
+// options. Registering another builder for S panics.
+func RegisterWithOptions[S any](build func(S, BuildOptions) (Extension, error)) {
 	var claim S
 	key := reflect.TypeFor[S]()
 	buildersMu.Lock()
@@ -29,23 +38,25 @@ func Register[S any](build func(S) (Extension, error)) {
 	if _, dup := builders[key]; dup {
 		panic(errors.Errorf("register builtin for section %T: already registered", claim))
 	}
-	builders[key] = func(section any) (Extension, error) {
+	builders[key] = func(section any, opts BuildOptions) (Extension, error) {
 		cfg, ok := section.(S)
 		if !ok {
-			// Unreachable: Toolbox dispatches on the section's type.
+			// Unreachable: BuildRegistry dispatches on the section's type.
 			return nil, errors.Errorf("builtin section is %T, want %T", section, claim)
 		}
-		return build(cfg)
+		return build(cfg, opts)
 	}
 }
 
-// Toolbox builds the standard toolbox on a fresh registry from the standard
-// configuration sections: each section is handed to the builder registered
-// for its type, and the built extension is registered under its name.
-// Sections are passed by value. A section with no registered builder, or a
-// name claimed twice, is an error; the registry is returned only when every
-// section was built.
+// Toolbox builds a registry with default build options.
 func Toolbox(sections ...any) (*Registry, error) {
+	return BuildRegistry(BuildOptions{}, sections...)
+}
+
+// BuildRegistry passes each configuration section and the shared options to
+// the builder registered for the section's type. The resulting extensions
+// are registered by name. An unclaimed section or duplicate name is an error.
+func BuildRegistry(opts BuildOptions, sections ...any) (*Registry, error) {
 	reg := NewRegistry()
 	buildersMu.RLock()
 	defer buildersMu.RUnlock()
@@ -54,7 +65,7 @@ func Toolbox(sections ...any) (*Registry, error) {
 		if !ok {
 			return nil, errors.Errorf("toolbox: no standard extension claims section %T", section)
 		}
-		e, err := build(section)
+		e, err := build(section, opts)
 		if err != nil {
 			return nil, err
 		}
