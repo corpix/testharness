@@ -3,8 +3,8 @@ module git.tatikoma.dev/corpix/testharness
 go 1.27.0
 
 require (
-	git.tatikoma.dev/corpix/atlas v0.0.0-20261212135453-bc71a567a9dd
-	git.tatikoma.dev/corpix/testscript v0.0.0-20261212130757-29b357753dab
+	git.tatikoma.dev/corpix/atlas v0.0.0-20261209161352-30aed59596a6
+	git.tatikoma.dev/corpix/testscript v0.0.0-20261212135453-bc71a567a9dd
 	github.com/creasty/defaults v1.8.0
 	github.com/fatih/color v1.19.0
 	github.com/mattn/go-isatty v0.0.20
