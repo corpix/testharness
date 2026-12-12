@@ -55,30 +55,30 @@ func netns(t *testing.T, label string) (string, string) {
 
 func TestNSExecRunsInside(t *testing.T) {
 	name, id := netns(t, "exec")
-	test.Run(t, e2edata.Files, "ns/entry.txtar", harness, "NS="+name, "NS_ID="+id)
+	test.RunCLIDriver(t, e2edata.Files, "ns/entry.txtar", harness, "NS="+name, "NS_ID="+id)
 }
 
 func TestNSDirectoryFromConfig(t *testing.T) {
 	name, id := netns(t, "configured")
-	test.Run(t, e2edata.Files, "ns/config.txtar", harness,
+	test.RunCLIDriver(t, e2edata.Files, "ns/config.txtar", harness,
 		"NS_ENTRY="+filepath.Join("/run/netns", name), "NS_ID="+id)
 }
 
 func TestNSBlockAndNested(t *testing.T) {
 	outerName, outer := netns(t, "outer")
 	innerName, inner := netns(t, "inner")
-	test.Run(t, e2edata.Files, "ns/nested.txtar", harness,
+	test.RunCLIDriver(t, e2edata.Files, "ns/nested.txtar", harness,
 		"OUTER="+outerName, "OUTER_ID="+outer, "INNER="+innerName, "INNER_ID="+inner)
 }
 
 func TestNSBackgroundCollection(t *testing.T) {
 	name, id := netns(t, "background")
-	test.Run(t, e2edata.Files, "ns/background.txtar", harness, "NS="+name, "NS_ID="+id)
+	test.RunCLIDriver(t, e2edata.Files, "ns/background.txtar", harness, "NS="+name, "NS_ID="+id)
 }
 
 func TestNSMissingNamespaceIsOperationFailure(t *testing.T) {
 	netns(t, "present") // the directory exists; the missing name does not
-	test.Run(t, e2edata.Files, "ns/missing.txtar", harness)
+	test.RunCLIDriver(t, e2edata.Files, "ns/missing.txtar", harness)
 }
 
 // TestNSSignalCancellation drives SIGINT through the CLI while a command runs

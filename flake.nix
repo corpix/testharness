@@ -23,14 +23,13 @@
 
         # The system under test: the CLI, the module set, and the committed
         # vendor tree. The vendor directory is included wholesale: vendored
-        # packages may embed non-Go assets. The e2e suite and the examples
-        # are consumers, not build inputs, so editing them never rebuilds
-        # the CLI.
+        # packages may embed non-Go assets. Host tests, VM tests, fixtures,
+        # and examples are outside the packaged CLI's source set.
         goSources = fs.difference
           (fs.union
             (fs.fileFilter (
               file:
-              file.hasExt "go"
+              (file.hasExt "go" && !(lib.hasSuffix "_test.go" file.name))
               || file.name == "go.mod"
               || file.name == "go.sum"
               || file.name == "modules.txt"
@@ -63,7 +62,7 @@
             lib.filterAttrs
               (name: _: builtins.match "e2e(-.*)?" name != null)
               (pkgs.callPackage ./test/nix {
-                inherit testharness;
+                inherit goSources testharness;
                 root = ./.;
               })
           else

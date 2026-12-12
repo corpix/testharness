@@ -17,12 +17,13 @@ import (
 	"git.tatikoma.dev/corpix/testharness/internal/test"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
+	grpcdata "git.tatikoma.dev/corpix/testharness/test/data/grpc"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/tools/txtar"
 )
 
 func TestGRPCConfig(t *testing.T) {
-	test.Run(t, e2edata.Files, "grpc/config.txtar", harness)
+	test.RunCLIDriver(t, e2edata.Files, "grpc/config.txtar", harness)
 }
 
 func TestGRPCRPCs(t *testing.T) {
@@ -43,7 +44,7 @@ func TestGRPCTransport(t *testing.T) {
 
 func runGRPCFixture(t *testing.T, name string, cfg client.Config, configDir string, files []txtar.File, env []string) {
 	t.Helper()
-	data, err := e2edata.Files.ReadFile("grpc/" + name + ".txtar")
+	data, err := grpcdata.Files.ReadFile(name + ".txtar")
 	if err != nil {
 		t.Fatal(err)
 	}

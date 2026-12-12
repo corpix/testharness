@@ -1,10 +1,10 @@
-//go:build e2e
+//go:build e2e && linux
 
 // Package e2e drives the built testharness CLI end to end, against the real
 // system: named network namespaces created with iproute2, process signals,
 // and the CLI's exit-status contract. The NixOS VM (test/nix) is the target
-// environment and the only place the suite runs: the binary under test is
-// passed in with -testharness, and a missing prerequisite fails the run.
+// environment. The runner receives the packaged CLI via -testharness, and a
+// missing prerequisite fails the test.
 package e2e
 
 import (

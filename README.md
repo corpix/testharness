@@ -217,19 +217,29 @@ working distribution.
 
 ## Development
 
-```sh
-just check      # go vet + go test -race ./...
-just test-e2e   # build and run the e2e suites in NixOS VMs
-just fmt
-```
+| Command | What runs |
+| --- | --- |
+| `just test` | `go test -race ./...` runs unit, Go API, and host CLI tests. `cmd/testharness` builds an ordinary CLI binary once for its process tests. |
+| `just vet` | Vets the Go packages. On Linux it also type-checks `test/e2e` with the `e2e` tag without running it. |
+| `just check` | Runs `just vet` and `just test`. |
+| `just test-e2e` | Nix builds the packaged CLI and the Linux test runner with the `e2e` tag. The NixOS VM runs that test binary against the packaged CLI. Pass `--rebuild` to rerun a cached VM check. |
+| `nix build` | Builds the packaged CLI. Use `nix flake check` to run the flake checks, which currently consist of the VM suite on Linux. |
+| `just fmt` | Formats Go sources outside the vendor tree. |
 
-`just check` exercises the namespace integration tests without elevated
-privileges: the suite re-executes itself inside disposable user and network
-namespaces, and skips with an explicit reason where the kernel refuses them.
-Built-binary CLI and VM scenario archives live under `test/data/cli`
-and `test/data/e2e`. The test-only `self STATUS [ARG...]` command
-checks the tested binary's exit status and exposes both streams to script
-assertions.
+Running `just` with no arguments invokes `just check`. Linux namespace tests
+in the Go suite use disposable user and network
+namespaces. They report a skip when the kernel refuses them. The VM tests use
+real named namespaces created with `iproute2` and fail if a prerequisite is
+missing.
+
+Host CLI driver archives live in `test/data/cli`. VM-only archives are grouped
+by feature under `test/data/e2e`. Standalone gRPC archives in `test/data/grpc`
+run through the Go API and through the packaged CLI in the VM. The
+`test/data/grpc/api` fixtures use Go-only test commands.
+
+A driver archive uses `self STATUS [ARG...]` to invoke the tested CLI and
+assert its exit status and streams. A standalone archive is the script
+passed directly to the API or CLI.
 
 ## Dependencies
 

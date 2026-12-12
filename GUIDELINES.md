@@ -77,10 +77,14 @@ import the standard library as `stderrors "errors"` alongside.
   re-exec in `internal/test/namespace`; it requires no elevated privileges and skips
   with an explicit reason where namespaces are unavailable. Privileged tests
   state their prerequisites and report when they cannot execute.
-- E2e tests live in `test/e2e`, grouped into files by the feature they test,
-  and run through `just test-e2e`. Their nix infrastructure lives in
-  `test/nix`: one check per VM topology, discovered by the `e2e` prefix.
-  Implemented tests and executed tests are reported separately.
+- Use Go tests for API behavior and local CLI process contracts. Use VM
+  tests for the packaged CLI and behavior that depends on the system.
+  Group VM-only fixtures by feature. Keep shared fixtures outside the
+  VM-only tree.
+- VM tests live in `test/e2e` and use the Linux `e2e` build tag.
+  `just check` vets them on Linux. `just test-e2e` runs them through the
+  NixOS checks under `test/nix`. Report separately what was implemented
+  and what ran.
 
 ## Environment
 
@@ -99,6 +103,6 @@ import the standard library as `stderrors "errors"` alongside.
 
 ```sh
 just check      # go vet + go test -race ./... — run before committing
-just test-e2e   # the namespace suite in a NixOS VM
+just test-e2e   # packaged CLI tests in a NixOS VM
 just fmt
 ```

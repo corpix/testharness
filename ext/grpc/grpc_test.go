@@ -15,7 +15,6 @@ import (
 	"git.tatikoma.dev/corpix/testharness/ext"
 	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
-	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
 	grpcdata "git.tatikoma.dev/corpix/testharness/test/data/grpc"
 	"git.tatikoma.dev/corpix/testscript"
 	"golang.org/x/tools/txtar"
@@ -74,7 +73,7 @@ func TestGRPCFixtures(t *testing.T) {
 	}
 	for _, name := range []string{"rpc.txtar", "streams.txtar", "descriptors.txtar"} {
 		t.Run(name, func(t *testing.T) {
-			runFixture(t, app, fixture(t, e2edata.Files, "grpc/"+name), env...)
+			runFixture(t, app, fixture(t, grpcdata.Files, name), env...)
 		})
 	}
 }
@@ -138,12 +137,12 @@ func TestStreamCancellationAndTerminalRetention(t *testing.T) {
 	})})); err != nil {
 		t.Fatal(err)
 	}
-	runFixture(t, app, fixture(t, grpcdata.Files, "cancel.txtar"), "TARGET="+address)
+	runFixture(t, app, fixture(t, os.DirFS("../../test/data/grpc/api"), "cancel.txtar"), "TARGET="+address)
 }
 
 func TestTransport(t *testing.T) {
 	files, env := grpcserver.TransportFixtures(t)
-	archive := fixture(t, e2edata.Files, "grpc/transport.txtar")
+	archive := fixture(t, grpcdata.Files, "transport.txtar")
 	archive.Files = append(archive.Files, files...)
 	app := appFor(t, client.Config{Defaults: client.Options{Timeout: pointer("3s")}})
 	runFixture(t, app, archive, env...)

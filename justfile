@@ -12,7 +12,7 @@ test:
 
 vet:
   go vet ./...
-  go vet -tags=e2e ./test/...
+  if [[ "$(go env GOOS)" == linux ]]; then go vet -tags=e2e ./test/e2e; fi
 
 fmt:
   find . -name vendor -prune -o -name '*.go' -print | xargs gofmt -l -w
@@ -23,20 +23,20 @@ test-e2e *args:
   #!/usr/bin/env bash
   set -euo pipefail
   system="$(nix config show system)"
-  mapfile -t names < <(
-    nix eval --raw ".#checks.${system}" --apply '
+  names="$(nix eval --raw ".#checks.${system}" --apply '
       checks:
       builtins.concatStringsSep "\n" (
         builtins.filter (name: builtins.match "e2e(-.*)?" name != null) (builtins.attrNames checks)
       )
     '
-  )
-  if (( ${#names[@]} == 0 )); then
+  )"
+  if [[ -z "$names" ]]; then
     echo "no e2e checks available for ${system}" >&2
     exit 1
   fi
+  mapfile -t checks <<< "$names"
   refs=()
-  for name in "${names[@]}"; do
+  for name in "${checks[@]}"; do
     refs+=(".#checks.${system}.${name}")
   done
   nix build --no-link -L "$@" "${refs[@]}"

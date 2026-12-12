@@ -18,12 +18,10 @@ import (
 	"golang.org/x/tools/txtar"
 )
 
-// Run executes one archive against the built binary. It follows the external
-// contract — the standard toolbox, RunScript teardown — with three deliberate
-// runner-only deviations: every fixture runs under a one-minute deadline,
-// with a private TMPDIR; and a fixture that executes no statements fails
-// instead of skipping.
-func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
+// RunCLIDriver runs a driver archive in process. Its self command starts the
+// tested binary and captures its exit status and streams. Driver statements
+// use the engine's built-in commands and have a one-minute deadline.
+func RunCLIDriver(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	t.Helper()
 	data, err := fs.ReadFile(fixtures, name)
 	if err != nil {
@@ -40,6 +38,11 @@ func Run(t *testing.T, fixtures fs.FS, name, binary string, env ...string) {
 	app, err := testharness.New(cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The driver inspects the child CLI. Extension commands belong in the
+	// child's script, where they exercise the tested binary.
+	for _, name := range app.Extensions().Names() {
+		app.Extensions().MustUnregister(name)
 	}
 	engine, err := app.Engine()
 	if err != nil {

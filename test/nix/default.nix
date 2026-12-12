@@ -2,29 +2,24 @@
   lib,
   buildGoModule,
   callPackage,
+  goSources,
   testharness,
   root,
 }:
 let
   fs = lib.fileset;
 
-  # Go sources, VM fixtures, module files, and the committed vendor tree — included
-  # wholesale, because vendored packages may embed non-Go assets: edits to
-  # the nix files or the docs never rebuild the suite. The examples are
-  # consumer code, not suite inputs.
+  # Add the VM test package, its helpers, and its fixtures to the CLI sources.
   e2eSrc = fs.toSource {
     inherit root;
-    fileset = fs.difference
-      (fs.union
-        (fs.fileFilter (
-          file:
-          file.hasExt "go"
-          || file.name == "go.mod"
-          || file.name == "go.sum"
-          || file.name == "modules.txt"
-        ) root)
-        (fs.unions [ (root + "/vendor") (root + "/test/data/e2e") ]))
-      (root + "/examples");
+    fileset = fs.unions [
+      goSources
+      (root + "/test/e2e")
+      (root + "/internal/test/fixture.go")
+      (root + "/internal/test/grpcserver")
+      (root + "/test/data/e2e")
+      (fs.difference (root + "/test/data/grpc") (root + "/test/data/grpc/api"))
+    ];
   };
 
   # The e2e suite: one binary, its feature-grouped test files compiled in.
@@ -36,6 +31,7 @@ let
     src = e2eSrc;
     vendorHash = null;
     buildTestBinaries = true;
+    doCheck = false;
     tags = [ "e2e" ];
     subPackages = [ "test/e2e" ];
     postInstall = ''
