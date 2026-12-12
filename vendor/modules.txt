@@ -1,4 +1,4 @@
-# git.tatikoma.dev/corpix/atlas v0.0.0-20261209161352-30aed59596a6
+# git.tatikoma.dev/corpix/atlas v0.0.0-20261212133139-ee27b792044f
 ## explicit; go 1.26.0
 git.tatikoma.dev/corpix/atlas/errors
 git.tatikoma.dev/corpix/atlas/net
