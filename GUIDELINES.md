@@ -6,6 +6,9 @@ No AI attribution in commits, comments, files, or reports.
 
 - Keep this repository a consumer of `git.tatikoma.dev/corpix/testscript`.
   Add harness commands and script fixtures here; make engine changes upstream.
+- Wire concrete components at their composition boundary. Other callers pass
+  shared inputs through the owning API and leave component-specific decisions
+  to the component.
 - Commit focused changes with a `<subsystem>: <what changed>` subject.
   Subsystems: `app:` for the library core — the application, script
   execution and configuration types, `cli:` for the process surface —
