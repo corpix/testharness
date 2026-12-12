@@ -51,9 +51,8 @@ func (e *Extension) Name() string { return Name }
 // Install registers the reverse command on the engine.
 func (e *Extension) Install(engine *testscript.Engine) error {
 	return engine.Register(Name, testscript.Command(
-		testharness.CmdUsage{Summary: "print the text reversed", Args: "text..."},
-		func(inv *testharness.Invocation) (testharness.Task, error) {
+		testharness.CmdUsage{Summary: "print the text reversed", Args: "text..."}, testscript.Handlers{Foreground: func(inv *testharness.Invocation) (testharness.Task, error) {
 			out := Text(strings.Join(inv.Args, " ")) + e.cfg.Suffix + "\n"
 			return func(context.Context) (string, string, error) { return out, "", nil }, nil
-		}))
+		}}))
 }

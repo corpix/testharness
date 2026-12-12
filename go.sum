@@ -10,6 +10,8 @@ git.tatikoma.dev/corpix/testscript v0.0.0-20261212153356-8f027b4c716b h1:TT4gV12
 git.tatikoma.dev/corpix/testscript v0.0.0-20261212153356-8f027b4c716b/go.mod h1:nOHk1w81dX9YpPbbyMji2D55x5HccnW0dMrOZiCCyvw=
 git.tatikoma.dev/corpix/testscript v0.0.0-20261212155426-f53f4fe51e51 h1:0QkQm2t1edTkYgjf8W9opz9o2++V/++kB/BTM1e7QAA=
 git.tatikoma.dev/corpix/testscript v0.0.0-20261212155426-f53f4fe51e51/go.mod h1:nOHk1w81dX9YpPbbyMji2D55x5HccnW0dMrOZiCCyvw=
+git.tatikoma.dev/corpix/testscript v0.0.0-20261212170449-17be34475e1d h1:M03Yc43ih2Vpt24Fmtzv14qAurHN1O+qOk7rtHf6qFY=
+git.tatikoma.dev/corpix/testscript v0.0.0-20261212170449-17be34475e1d/go.mod h1:nOHk1w81dX9YpPbbyMji2D55x5HccnW0dMrOZiCCyvw=
 github.com/bool64/dev v0.2.43 h1:yQ7qiZVef6WtCl2vDYU0Y+qSq+0aBrQzY8KXkklk9cQ=
 github.com/bool64/dev v0.2.43/go.mod h1:iJbh1y/HkunEPhgebWRNcs8wfGq7sjvJ6W5iabL8ACg=
 github.com/bool64/shared v0.1.5 h1:fp3eUhBsrSjNCQPcSdQqZxxh9bBwrYiZ+zOKFkM0/2E=

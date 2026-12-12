@@ -332,10 +332,9 @@ func (s *commandStub) Name() string { return s.name }
 
 func (s *commandStub) Install(engine *testscript.Engine) error {
 	return engine.Register(s.name, testscript.Command(
-		testscript.CmdUsage{Summary: "emit the extension's name"},
-		func(*testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{Summary: "emit the extension's name"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) {
 			return func(context.Context) (string, string, error) { return s.name + "\n", "", nil }, nil
-		}))
+		}}))
 }
 
 func TestInstallRegistersCommands(t *testing.T) {

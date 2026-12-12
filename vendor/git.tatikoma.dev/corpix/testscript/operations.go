@@ -121,6 +121,15 @@ type Operation struct {
 	// Guarded by mu.
 	value     any
 	published bool
+
+	// cleanups are the functions the producing handler registered to run
+	// when the operation ends; cleanupsRun marks them as run — exactly
+	// once. cleanupErr holds the failure of a cleanup that panicked: it
+	// surfaces when the operation's outcome is evaluated, and no
+	// expectation absorbs it. Guarded by mu.
+	cleanups    []func(context.Context)
+	cleanupsRun bool
+	cleanupErr  error
 }
 
 // The operation lifecycle: a background statement reserves the operation —
@@ -160,11 +169,14 @@ func (op *Operation) Context() context.Context {
 // reservation and releases the name.
 func (op *Operation) Cancel() {
 	op.mu.Lock()
-	defer op.mu.Unlock()
 	if op.state == opReserved {
-		op.releaseLocked()
+		cleanups, done := op.releaseLocked()
+		op.mu.Unlock()
+		op.runCleanups(cleanups)
+		done()
 		return
 	}
+	op.mu.Unlock()
 	if op.cancel != nil {
 		op.cancel(errCanceledByRequest)
 	}
@@ -252,7 +264,18 @@ func (op *Operation) Collect(ctx context.Context) (Result, error) {
 		return res, err
 	}
 	res.Err = evaluateWant(op.want, op.inv, res.Err)
+	if cleanupErr := op.cleanupFailure(); cleanupErr != nil {
+		res.Err = joinErr(res.Err, cleanupErr)
+	}
 	return res, nil
+}
+
+// cleanupFailure returns the recorded failure of the operation's registered
+// cleanups, if any: it is engine-classified, so no expectation absorbs it.
+func (op *Operation) cleanupFailure() error {
+	op.mu.Lock()
+	defer op.mu.Unlock()
+	return op.cleanupErr
 }
 
 // release discards a reserved operation whose initiation failed or whose
@@ -264,32 +287,45 @@ func (op *Operation) Collect(ctx context.Context) (Result, error) {
 // reserved operation — never initiated — is released instead.
 func (op *Operation) cancelIfStarted(cause error) {
 	op.mu.Lock()
-	defer op.mu.Unlock()
 	if op.state == opReserved {
-		op.releaseLocked()
+		cleanups, done := op.releaseLocked()
+		op.mu.Unlock()
+		op.runCleanups(cleanups)
+		done()
 		return
 	}
 	if op.cancel != nil {
 		op.cancel(cause)
 	}
+	op.mu.Unlock()
 }
 
-func (op *Operation) release() {
+func (op *Operation) release() error {
 	op.mu.Lock()
-	defer op.mu.Unlock()
-	op.releaseLocked()
+	cleanups, done := op.releaseLocked()
+	op.mu.Unlock()
+	cleanupErr := op.runCleanups(cleanups)
+	if done != nil {
+		done()
+	}
+	return cleanupErr
 }
 
-// releaseLocked discards a reserved operation whose initiation failed or
-// whose intent was canceled: the name leaves the registry and the operation
-// completes as a benign cancellation. A started operation ignores release:
-// its name and outcome are managed by its scope and its task. A reservation
-// the lineage already discarded is released too: its outcome is settled,
-// but the registry entry and the lineage watch are still the statement's to
-// drop.
-func (op *Operation) releaseLocked() {
+// releaseLocked ends a reserved or lineage-discarded reservation: the name
+// leaves the registry, the operation completes as a benign cancellation, the
+// context is canceled, and the registered cleanups are returned for the
+// caller to run — synchronously, before the operation is observed as
+// complete. A started operation ignores release: its name and outcome are
+// managed by its scope and its task. A reservation the lineage already
+// discarded is released too: its outcome is settled, but the registry entry
+// and the lineage watch are still the statement's to drop.
+//
+// The caller holds op.mu, unlocks around runCleanups, and calls the returned
+// done — which completes the operation by closing op.done, and is nil when
+// the lineage watcher already closed it — before re-locking.
+func (op *Operation) releaseLocked() (cleanups []func(context.Context), done func()) {
 	if op.state != opReserved && !op.discarded {
-		return
+		return nil, nil
 	}
 	// The lineage watcher may already have settled the outcome and
 	// closed the completion channel. Both paths release the watch and name.
@@ -304,6 +340,7 @@ func (op *Operation) releaseLocked() {
 			op.cancel(context.Canceled)
 		}
 	}
+	cleanups = op.takeCleanupsLocked()
 	if op.stopWatch != nil {
 		op.stopWatch()
 		op.stopWatch = nil
@@ -314,8 +351,9 @@ func (op *Operation) releaseLocked() {
 		}
 	}
 	if !discarded {
-		close(op.done)
+		done = func() { close(op.done) }
 	}
+	return cleanups, done
 }
 
 // start initiates the reserved operation: the task runs under a context
@@ -452,9 +490,18 @@ func (op *Operation) start(task Task) error {
 			}
 			op.mu.Lock()
 			op.clearValueLocked()
+			cleanups := op.takeCleanupsLocked()
 			op.mu.Unlock()
 			op.elapsed = time.Since(op.startedAt)
+			// Cancellation initiates context-driven cleanup; the registered
+			// cleanups run after it and complete before the operation is
+			// observed as complete.
 			op.cancel(context.Canceled)
+			if cleanupErr := op.runCleanups(cleanups); cleanupErr != nil {
+				op.mu.Lock()
+				op.cleanupErr = joinErr(op.cleanupErr, cleanupErr)
+				op.mu.Unlock()
+			}
 			if op.stopWatch != nil {
 				op.stopWatch()
 			}
@@ -589,6 +636,67 @@ func (inv *Invocation) Publish(value any) error {
 	return inv.operation.publish(value)
 }
 
+// OnCleanup registers fn to run when this statement's operation ends: on
+// completion, on release, or on discard — in every case after the
+// operation's context has been canceled and synchronously before the
+// operation is observed as complete. Cleanups run in reverse registration
+// order on the goroutine that ends the operation; they must not touch
+// interpreter state, and a cleanup that panics is recovered and logged
+// without preventing the remaining cleanups. OnCleanup errors when the
+// invocation has no pending reservation. It is the operation-owned
+// counterpart of [Scope.OnCleanup].
+func (inv *Invocation) OnCleanup(fn func(context.Context)) error {
+	if fn == nil {
+		return internal(errors.New("OnCleanup: nil cleanup"))
+	}
+	if inv.operation == nil {
+		return internal(errors.New("no background reservation to clean up"))
+	}
+	op := inv.operation
+	op.mu.Lock()
+	defer op.mu.Unlock()
+	if op.state != opReserved {
+		return internal(fmt.Errorf("operation %s is no longer pending", op.displayName()))
+	}
+	op.cleanups = append(op.cleanups, fn)
+	return nil
+}
+
+// takeCleanupsLocked marks the registered cleanups as run and returns them:
+// the caller cancels the operation context, runs them in reverse order, and
+// only then completes the operation. The caller holds op.mu.
+func (op *Operation) takeCleanupsLocked() []func(context.Context) {
+	if op.cleanupsRun {
+		return nil
+	}
+	op.cleanupsRun = true
+	cleanups := op.cleanups
+	op.cleanups = nil
+	return cleanups
+}
+
+// runCleanups runs the given cleanups in reverse order on the calling
+// goroutine, with panics recovered into the returned error. The caller
+// decides how the failure is reported: the goroutine ending an operation
+// must not touch interpreter state, because it may not be the script
+// goroutine.
+func (op *Operation) runCleanups(cleanups []func(context.Context)) error {
+	var err error
+	for i := len(cleanups) - 1; i >= 0; i-- {
+		ctx := context.WithoutCancel(op.ctx)
+		fn := cleanups[i]
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					err = joinErr(err, internal(fmt.Errorf("cleanup panicked: %v", r)))
+				}
+			}()
+			fn(ctx)
+		}()
+	}
+	return err
+}
+
 // waitOperations joins background operations: with no names, every
 // uncollected operation of the invocation's scope in start order; with
 // names, exactly those operations, resolved through the scope chain. Each
@@ -692,6 +800,12 @@ func (inv *Invocation) collectOperation(op *Operation, waitCtx context.Context) 
 		return "", "", collectErr
 	}
 	evalErr = evaluateWant(op.want, op.inv, res.Err)
+	if cleanupErr := op.cleanupFailure(); cleanupErr != nil {
+		evalErr = joinErr(evalErr, cleanupErr)
+	}
+	if cleanupErr := op.cleanupFailure(); cleanupErr != nil {
+		evalErr = joinErr(evalErr, cleanupErr)
+	}
 	outcome := "pass"
 	switch {
 	case evalErr != nil:

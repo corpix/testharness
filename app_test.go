@@ -41,15 +41,14 @@ func TestRegisterCommands(t *testing.T) {
 	app := newApp(t)
 
 	reverse := testscript.Command(
-		testscript.CmdUsage{Summary: "print the reversed text", Args: "text..."},
-		func(inv *testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{Summary: "print the reversed text", Args: "text..."}, testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
 			text := []rune(strings.Join(inv.Args, " "))
 			for i, j := 0, len(text)-1; i < j; i, j = i+1, j-1 {
 				text[i], text[j] = text[j], text[i]
 			}
 			out := string(text) + "\n"
 			return func(context.Context) (string, string, error) { return out, "", nil }, nil
-		})
+		}})
 	engine, err := app.Engine()
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +107,7 @@ func TestEngineExposesRegistration(t *testing.T) {
 	if again, err := app.Engine(); err != nil || again != engine {
 		t.Errorf("Engine() again = %v, %v; want the same engine", again, err)
 	}
-	cmd := testscript.Command(testscript.CmdUsage{Summary: "noop"}, func(*testscript.Invocation) (testscript.Task, error) { return nil, nil })
+	cmd := testscript.Command(testscript.CmdUsage{Summary: "noop"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) { return nil, nil }})
 	if err := engine.Register("noop", cmd); err != nil {
 		t.Fatal(err)
 	}

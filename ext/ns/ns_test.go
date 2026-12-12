@@ -49,8 +49,7 @@ func newHarness(t *testing.T, dir string, rec *recorder, enter EnterFunc) *harne
 // ends, so a background statement has something long-running to start.
 func (h *harness) probe(name string, done chan struct{}) {
 	h.commands[name] = testscript.Command(
-		testscript.CmdUsage{Summary: "record the arguments", Args: "text...", Async: true},
-		func(inv *testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{Summary: "record the arguments", Args: "text..."}, testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
 			h.rec.add(strings.TrimSpace("probe " + strings.Join(inv.Args, " ")))
 			return func(ctx context.Context) (string, string, error) {
 				if done == nil {
@@ -62,14 +61,14 @@ func (h *harness) probe(name string, done chan struct{}) {
 				<-ctx.Done()
 				return "", "", ctx.Err()
 			}, nil
-		})
+		}))
 }
 
 func (h *harness) fail(name string, err error) {
 	h.commands[name] = testscript.Command(
-		testscript.CmdUsage{Summary: "fail"}, func(*testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{Summary: "fail"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) {
 			return nil, err
-		})
+		}})
 }
 
 // execute runs the program, converting a handler panic into an error: the

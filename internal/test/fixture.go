@@ -80,7 +80,7 @@ func selfCommand(binary string) testscript.Cmd {
 		Detail: []string{
 			"-as NAME runs the executable through a symlink of that name in the working directory.",
 		},
-	}, func(inv *testscript.Invocation) (testscript.Task, error) {
+	}, testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
 		args := inv.Args
 		want, err := strconv.Atoi(args[0])
 		if err != nil || want < 0 || want > 255 {
@@ -123,5 +123,5 @@ func selfCommand(binary string) testscript.Cmd {
 			}
 			return result.Stdout, result.Stderr, nil
 		}, nil
-	})
+	}})
 }

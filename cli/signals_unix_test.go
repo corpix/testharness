@@ -42,7 +42,7 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				return engine.Register("stall", testscript.Command(testharness.CmdUsage{Async: true}, func(inv *testharness.Invocation) (testharness.Task, error) {
+				return engine.Register("stall", testscript.Command(testharness.CmdUsage{}, testscript.Both(func(inv *testharness.Invocation) (testharness.Task, error) {
 					background := inv.Background
 					return func(ctx context.Context) (string, string, error) {
 						if background {
@@ -53,7 +53,7 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 						fmt.Println("ready")
 						select {}
 					}, nil
-				}))
+				})))
 			},
 		})
 		os.Exit(app.main([]string{"drive"}))

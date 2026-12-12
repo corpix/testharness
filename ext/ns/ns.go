@@ -156,10 +156,10 @@ func (e *Extension) Install(engine *testscript.Engine) error {
 func (e *Extension) command() testscript.Cmd {
 	return testscript.Command(
 		testscript.CmdUsage{
-			Summary:   "run a command or a block inside a named network namespace",
-			Args:      "name [command [args...]]",
-			Block:     "<action...>",
-			Delegates: true,
+			Summary: "run a command or a block inside a named network namespace",
+			Args:    "name [command [args...]]",
+			Block:   "<action...>",
+
 			Detail: []string{
 				"Resolves name below the namespace directory and enters it on a dedicated goroutine whose thread is locked for the whole nested invocation: the nested command, foreground tasks, block bodies and scope cleanups run inside the namespace on one operating thread.",
 				"The original namespace is restored when the nested invocation returns, fails, is canceled, or panics. If restoration fails, the thread stays locked in the foreign namespace and is retired by the runtime; the transition reports the failure.",
@@ -167,10 +167,9 @@ func (e *Extension) command() testscript.Cmd {
 				"A block cannot run in the background.",
 				"Only the network namespace changes: /etc/netns/name files are not mounted, unlike ip netns exec.",
 			},
-		},
-		func(inv *testscript.Invocation) (testscript.Task, error) {
+		}, testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
 			return e.run(inv)
-		})
+		}))
 }
 
 // run validates the invocation form and forwards the nested call through the

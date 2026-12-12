@@ -18,14 +18,14 @@ import (
 
 func TestRunScriptReportsGoexitDuringExecutionAndTeardown(t *testing.T) {
 	app := newApp(t)
-	command := testscript.Command(testharness.CmdUsage{}, func(inv *testharness.Invocation) (testharness.Task, error) {
+	command := testscript.Command(testharness.CmdUsage{}, testscript.Handlers{Foreground: func(inv *testharness.Invocation) (testharness.Task, error) {
 		return nil, inv.InScope(func(scope *testharness.Scope) error {
 			return scope.OnCleanup(func(context.Context) error {
 				runtime.Goexit()
 				return nil
 			})
 		})
-	})
+	}})
 	engine, err := app.Engine()
 	if err != nil {
 		t.Fatal(err)
@@ -65,15 +65,14 @@ func TestRunScriptCanShareInitializedApp(t *testing.T) {
 // signals completion on done.
 func hang(started, done chan struct{}) testharness.Cmd {
 	return testscript.Command(
-		testscript.CmdUsage{Summary: "block until canceled", Async: true},
-		func(inv *testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{Summary: "block until canceled"}, testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
 			return func(ctx context.Context) (string, string, error) {
 				started <- struct{}{}
 				<-ctx.Done()
 				done <- struct{}{}
 				return "", "", ctx.Err()
 			}, nil
-		})
+		}))
 }
 
 func TestRunScriptPassAndFail(t *testing.T) {
@@ -193,10 +192,9 @@ func TestRunScriptCancellation(t *testing.T) {
 func TestRunScriptPanicIsAnError(t *testing.T) {
 	app := newApp(t)
 	boom := testscript.Command(
-		testscript.CmdUsage{Summary: "panic in the foreground"},
-		func(*testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{Summary: "panic in the foreground"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) {
 			panic("body explosion")
-		})
+		}})
 	engine, err := app.Engine()
 	if err != nil {
 		t.Fatal(err)
