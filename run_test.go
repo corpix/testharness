@@ -125,7 +125,7 @@ func TestRunScriptTeardownJoinsOperations(t *testing.T) {
 	// The script cancels the operation but does not wait for it: teardown
 	// joins what the script left behind, and the script still passes.
 	_, err = app.RunScript(context.Background(), &testharness.Run{
-		Script:  &testharness.Archive{Comment: []byte("hang &worker\ncancel worker\n")},
+		Script:  &testharness.Archive{Comment: []byte("hang &worker\ncancel *worker\n")},
 		Workdir: t.TempDir(),
 		Log:     io.Discard,
 	})

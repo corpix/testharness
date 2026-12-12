@@ -210,7 +210,7 @@ func TestCommandForwardsBackground(t *testing.T) {
 	h.commands["wait"] = testscript.Wait()
 	h.probe("probe", done)
 
-	log, err := h.run("ns example probe &worker\ncancel worker\nwait worker\n")
+	log, err := h.run("ns example probe &worker\ncancel *worker\nwait *worker\n")
 	if err != nil {
 		t.Fatalf("execute: %v (log %s)", err, log)
 	}

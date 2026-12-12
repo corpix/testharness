@@ -174,8 +174,8 @@ func TestNSExecInherits(t *testing.T) {
 	// The child terminates on its own, so wait collects a successful exit.
 	child := "sh -c 'readlink /proc/self/ns/net; true'"
 	program := "ns example exec " + child + "\nstdout '^%s$'\n"
-	background := "ns example exec " + child + " &srv\nwait srv\nstdout '^%s$'\n"
-	blocked := "ns example do\nexec " + child + " &srv\nend\nwait srv\nstdout '^%s$'\n"
+	background := "ns example exec " + child + " &srv\nwait *srv\nstdout '^%s$'\n"
+	blocked := "ns example do\nexec " + child + " &srv\nend\nwait *srv\nstdout '^%s$'\n"
 
 	ih := newIntegrationHarness(t, dir)
 	ih.h.commands["wait"] = testscript.Wait()

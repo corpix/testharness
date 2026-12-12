@@ -80,6 +80,15 @@ func (inv *Invocation) Block() *Block {
 	return inv.block
 }
 
+// Scope returns the scope the invocation resolves against: the root scope at
+// the top level, the scope selected with [Call.Scope] for a nested
+// invocation, or the scope an enclosing modifier opened. Binding commands,
+// storing values, and registering cleanups through it govern exactly the
+// region that scope covers; the handle is inert once the scope is disposed.
+func (inv *Invocation) Scope() *Scope {
+	return inv.scope
+}
+
 // Value returns the value stored under key in the invocation's scope chain.
 // Invocations outside any scope report nothing.
 func (inv *Invocation) Value(key any) (any, bool) {
@@ -87,6 +96,33 @@ func (inv *Invocation) Value(key any) (any, bool) {
 		return nil, false
 	}
 	return inv.scope.Value(key)
+}
+
+// ResolveRef resolves an operation reference — an argument of the form
+// *name ([Arg.Ref]) — to the operation it names, through the invocation's
+// scope chain. A non-reference argument is a usage error; an unknown
+// reference is an engine-classified error no expectation can cover: there is
+// no way to wait for, cancel, or read a resource of an operation that does
+// not exist.
+func (inv *Invocation) ResolveRef(arg Arg) (*Operation, error) {
+	name, ok := arg.Ref()
+	if !ok {
+		return nil, internal(errors.New("not an operation reference; write *name"))
+	}
+	op := inv.lookupOperation(name)
+	if op == nil {
+		return nil, internal(fmt.Errorf("unknown operation %q", name))
+	}
+	return op, nil
+}
+
+// Deprecate records a deprecation warning against the invoking statement:
+// the statement works, and msg names the replacement. The warning is
+// rendered into the transcript once per statement — however often a block
+// re-executes it — and is available to the host through [State.Warnings].
+// Deprecate never fails the statement.
+func (inv *Invocation) Deprecate(msg string) {
+	inv.State.deprecate(inv.stmt.file, inv.stmt.line, msg)
 }
 
 // Operation returns the operation with the given name, resolving through

@@ -6,6 +6,6 @@ cmp stderr empty
 
 -- namespace.txtar --
 ns $NS exec readlink /proc/self/ns/net &srv
-wait srv
+wait *srv
 stdout ^$NS_ID$
 -- empty --
