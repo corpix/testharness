@@ -131,11 +131,22 @@ func TestToolboxRegistryIsConfigurable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Toolbox: %v", err)
 	}
-	if err := reg.Override(ns.Name, ns.WithDirectory("other")); err != nil {
+	original, _ := reg.Get(ns.Name)
+	if err := reg.Override(ns.Name, ext.NSOptions(ns.WithDirectory("")), ext.NSOptions(ns.WithDirectory("other"))); err != nil {
 		t.Fatalf("Override: %v", err)
 	}
-	if _, ok := reg.Get(ns.Name); !ok {
-		t.Error("the extension disappeared")
+	updated, ok := reg.Get(ns.Name)
+	if !ok || updated == original {
+		t.Fatal("the override did not replace the extension")
+	}
+	if err := reg.Override(ns.Name, ext.NSOptions(ns.WithEnter(nil))); err == nil {
+		t.Fatal("Override accepted a nil enter")
+	}
+	if err := reg.Override(ns.Name, ext.GRPCOptions()); !errors.Is(err, ext.ErrInvalidOption) {
+		t.Fatalf("Override error = %v; want ErrInvalidOption", err)
+	}
+	if got, _ := reg.Get(ns.Name); got != updated {
+		t.Fatal("a failed override replaced the extension")
 	}
 	if reg.Register(&toolboxExtension{name: ns.Name}) {
 		t.Error("Register accepted a duplicate of a builtin")

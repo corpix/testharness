@@ -1,13 +1,11 @@
 # testharness
 
 A general-purpose, extensible CLI toolkit for infrastructure testing, built on
-top of [`testscript`](https://git.tatikoma.dev/corpix/testscript). Testharness
-is an additive layer: the engine stays the sole script execution machinery,
-and this repository adds the host around it — the public application API and
-the extension contract in the `testharness` and `testharness/ext` packages,
-the standard extensions under `ext/` — each registers its builder into the
-`ext` toolbox, and no package outside `ext` names their constructors — the
-process-facing CLI in `testharness/cli`, and the `testharness` executable.
+top of [`testscript`](https://git.tatikoma.dev/corpix/testscript). The application
+API lives in `testharness`, the standard configuration and extension registry
+in `testharness/ext`, and the CLI in `testharness/cli`. Each built-in extension
+lives in its own package under `ext/`. The `ext` package composes them into an
+application registry.
 
 ## Usage
 
@@ -337,8 +335,10 @@ status from a library error that races with trailers.
 Outgoing metadata uses `--header KEY:VALUE`. Higher layers replace values
 for keys they supply. Use `--clear-header KEY` or `--clear-headers` to
 remove inherited values. The testscript transcript can show expanded command
-arguments in errors. Use the programmatic per-RPC credential option to keep
-credentials out of script arguments.
+arguments in errors. Use programmatic per-RPC credentials to keep credentials out of script
+arguments. For a registered extension, wrap typed options with
+`ext.GRPCOptions` or `ext.NSOptions` before passing them to
+`App.Extensions().Override`.
 
 A client opened inside Linux `ns` retains that namespace for socket creation
 and reconnects after the block returns. Isolated DNS resolves A and AAAA

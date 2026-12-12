@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
 	native "google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -27,16 +26,8 @@ type Extension struct {
 	resolvers   []resolver.Builder
 }
 
-// Option can configure a new extension or override the registered builtin.
+// Option configures an [Extension].
 type Option func(*Extension) error
-
-func (o Option) Apply(extension ext.Extension) error {
-	e, ok := extension.(*Extension)
-	if !ok {
-		return errors.Wrapf(ext.ErrInvalidOption, "grpc option does not apply to %T", extension)
-	}
-	return o(e)
-}
 
 // WithConfigDirectory sets the base for paths originating in configuration.
 func WithConfigDirectory(dir string) Option {
@@ -107,15 +98,6 @@ func WithResolvers(builders ...resolver.Builder) Option {
 	}
 }
 
-func init() {
-	ext.RegisterWithOptions(func(config Config, opts ext.BuildOptions) (ext.Extension, error) {
-		if opts.ConfigDirectory == "" {
-			return New(config)
-		}
-		return New(config, WithConfigDirectory(opts.ConfigDirectory))
-	})
-}
-
 // New validates configuration and constructs an extension.
 func New(config Config, options ...Option) (*Extension, error) {
 	if err := config.Validate(); err != nil {
@@ -173,10 +155,11 @@ func copyOptions(o Options) Options {
 
 func (e *Extension) Name() string { return Name }
 
-func (e *Extension) With(options ...ext.Option) (ext.Extension, error) {
+// With returns a copy with the supplied options applied.
+func (e *Extension) With(options ...Option) (*Extension, error) {
 	clone := *e
 	for _, option := range options {
-		if err := option.Apply(&clone); err != nil {
+		if err := option(&clone); err != nil {
 			return nil, err
 		}
 	}

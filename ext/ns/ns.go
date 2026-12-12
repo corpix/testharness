@@ -39,7 +39,6 @@ import (
 	"strings"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -52,19 +51,8 @@ const Name = "ns"
 // distributions may replace it with [WithEnter].
 type EnterFunc func(dir, name string, fn func() error) error
 
-// An Option reconfigures an [Extension] at construction or through the
-// extension registry.
+// An Option configures an [Extension].
 type Option func(*Extension) error
-
-// Apply reconfigures e. An option written for the ns extension reports
-// [ext.ErrInvalidOption] when applied to another extension.
-func (o Option) Apply(e ext.Extension) error {
-	target, ok := e.(*Extension)
-	if !ok {
-		return errors.Wrapf(ext.ErrInvalidOption, "ns option does not apply to %T", e)
-	}
-	return o(target)
-}
 
 // WithDirectory replaces the namespace directory the command resolves names
 // below. The directory is validated and resolved when the extension is
@@ -115,10 +103,10 @@ func New(cfg Config, opts ...Option) (*Extension, error) {
 // With applies opts to a copy of the extension and returns the result. The
 // original extension is untouched, so the registry can replace it only when
 // every option applies.
-func (e *Extension) With(opts ...ext.Option) (ext.Extension, error) {
+func (e *Extension) With(opts ...Option) (*Extension, error) {
 	clone := *e
 	for _, opt := range opts {
-		if err := opt.Apply(&clone); err != nil {
+		if err := opt(&clone); err != nil {
 			return nil, err
 		}
 	}

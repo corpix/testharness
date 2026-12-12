@@ -3,12 +3,9 @@
 // has a name and installs its script commands and conditions on an engine;
 // an extension may accept options, which reconfigure it after construction.
 //
-// Standard extensions are builtins: their packages register a builder with
-// [Register] or [RegisterWithOptions] from init, and [BuildRegistry] builds the toolbox from the
-// standard configuration sections. The registry maintains named extensions
-// for a distribution. Registration is configuration: a distribution
-// populates the registry before the application materializes its engine,
-// and the engine is built from a frozen registry exactly once.
+// The package composes the standard extensions from [Config]. Distributions
+// may add builders with [Register] or [RegisterWithOptions], or modify their
+// registry before the application materializes its engine.
 package ext
 
 import (

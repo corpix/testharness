@@ -30,16 +30,10 @@ import the standard library as `stderrors "errors"` alongside.
 
 ## Extensions
 
-- Standard script extensions live in `ext/<name>`, one package per extension.
-  An extension implements the `ext.Extension` contract — a name plus
-  `Install` on an engine — keeps its typed configuration and validation in
-  its own package, and accepts reconfiguration through `ext.Option` when it
-  implements `ext.Configurable`. A standard extension is a builtin: it
-  registers its builder from `init` using `ext.Register` or
-  `ext.RegisterWithOptions`. Importing the package registers the builder.
-  `ext.BuildRegistry` passes each typed configuration section and shared
-  build options to its builder. Domain-specific commands and settings belong
-  to custom distributions.
+- Standard script extensions live in `ext/<name>`. Each owns its typed
+  settings, validation, and commands. The `ext` package composes the standard
+  extensions and adapts their typed options for registry overrides.
+  Domain-specific commands and settings belong to custom distributions.
 - The application's registry is `App.Extensions()`: `Register`,
   `MustRegister`, `Unregister`, `MustUnregister`, `Override`,
   `MustOverride` before the engine is materialized; the registry freezes

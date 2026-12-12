@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testharness/ext"
 	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	grpcdata "git.tatikoma.dev/corpix/testharness/test/data/grpc"
@@ -118,7 +119,7 @@ func TestGRPCFixtures(t *testing.T) {
 			"local":   {Target: &address, Options: client.Options{Plaintext: pointer(true), Protoset: pointer("fixture.pb")}},
 		},
 	})
-	if err := app.Extensions().Override(client.Name, client.WithConfigDirectory(dir)); err != nil {
+	if err := app.Extensions().Override(client.Name, ext.GRPCOptions(client.WithConfigDirectory(dir))); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"rpc.txtar", "streams.txtar", "descriptors.txtar"} {
@@ -155,7 +156,7 @@ func TestStreamCancellationAndTerminalRetention(t *testing.T) {
 		}
 		return stream, err
 	}
-	if err := app.Extensions().Override(client.Name, client.WithDialOptions(grpc.WithStreamInterceptor(interceptor))); err != nil {
+	if err := app.Extensions().Override(client.Name, ext.GRPCOptions(client.WithDialOptions(grpc.WithStreamInterceptor(interceptor)))); err != nil {
 		t.Fatal(err)
 	}
 	engine, err := app.Engine()
@@ -284,7 +285,7 @@ func TestCancelScopedStreamAcquisition(t *testing.T) {
 		}
 		return streamer(ctx, desc, cc, method, opts...)
 	}
-	if err := app.Extensions().Override(client.Name, client.WithDialOptions(grpc.WithStreamInterceptor(interceptor))); err != nil {
+	if err := app.Extensions().Override(client.Name, ext.GRPCOptions(client.WithDialOptions(grpc.WithStreamInterceptor(interceptor)))); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -344,13 +345,13 @@ func TestProgrammaticOptions(t *testing.T) {
 		dialed.Store(true)
 		return (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	}
-	if err := app.Extensions().Override(client.Name,
+	if err := app.Extensions().Override(client.Name, ext.GRPCOptions(
 		client.WithResolvers(fixedResolver{address}),
 		client.WithTransportCredentials(insecure.NewCredentials()),
 		client.WithPerRPCCredentials(testCredentials{}),
 		client.WithCallOptions(grpc.WaitForReady(true)),
 		client.WithDialOptions(grpc.WithContextDialer(dialer)),
-	); err != nil {
+	)); err != nil {
 		t.Fatal(err)
 	}
 	runFixture(t, app, txtar.Parse([]byte(`

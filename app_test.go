@@ -139,12 +139,12 @@ func TestExtensionsUnregister(t *testing.T) {
 
 func TestExtensionsOverride(t *testing.T) {
 	app := newApp(t)
-	if err := app.Extensions().Override(ns.Name, ns.WithDirectory(t.TempDir())); err != nil {
+	if err := app.Extensions().Override(ns.Name, ext.NSOptions(ns.WithDirectory(t.TempDir()))); err != nil {
 		t.Fatalf("Override: %v", err)
 	}
 	// A failing override leaves the toolbox untouched and is an error, not a
 	// panic.
-	if err := app.Extensions().Override("missing", ns.WithDirectory(t.TempDir())); !errors.Is(err, ext.ErrNotFound) {
+	if err := app.Extensions().Override("missing", ext.NSOptions(ns.WithDirectory(t.TempDir()))); !errors.Is(err, ext.ErrNotFound) {
 		t.Errorf("Override error = %v; want ErrNotFound", err)
 	}
 }

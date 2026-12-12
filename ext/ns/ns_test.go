@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
 )
 
@@ -358,129 +357,31 @@ func TestNewValidates(t *testing.T) {
 	}
 }
 
-// TestBuiltinRegistration pins the autoregistration contract: importing this
-// package installs the builder, and the toolbox builds the extension from a
-// Config section without anyone naming the constructor.
-func TestBuiltinRegistration(t *testing.T) {
-	reg, err := ext.Toolbox(Config{Directory: testDir})
-	if err != nil {
-		t.Fatalf("Toolbox: %v", err)
-	}
-	if _, ok := reg.Get(Name); !ok {
-		t.Errorf("the toolbox does not carry the %s extension", Name)
-	}
-}
-
-// TestOptionsReconfigure pins the option contract: an option applies to a
-// copy, the original stays untouched, and an ns option rejects another
-// extension.
 func TestOptionsReconfigure(t *testing.T) {
-	x, err := New(Config{Directory: testDir}, WithDirectory("other"), WithEnter(func(dir, name string, fn func() error) error { return fn() }))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	s := &stubEnter{rec: &recorder{}}
-	h := newHarness(t, testDir, s.rec, s.enter)
+	original := &stubEnter{rec: &recorder{}}
+	h := newHarness(t, testDir, original.rec, original.enter)
 	h.probe("probe", nil)
+
+	replacement := &stubEnter{rec: &recorder{}}
+	updated, err := h.ns.With(WithDirectory("/replaced"), WithEnter(replacement.enter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ns.With(WithDirectory("/invalid"), WithEnter(nil)); err == nil {
+		t.Fatal("accepted a nil enter")
+	}
 	if _, err := h.run("ns example probe hi\n"); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	// The original extension kept its own enter: the stub saw the transition,
-	// not the option's replacement.
-	if got := strings.Join(s.rec.events, "|"); !strings.Contains(got, "enter /run/netns example") {
-		t.Errorf("events = %q; want the original transition", got)
-	}
-
-	updated, err := x.With(WithDirectory("replaced"))
-	if err != nil {
-		t.Fatalf("With: %v", err)
-	}
-	if updated.Name() != Name {
-		t.Errorf("With changed the name to %q", updated.Name())
-	}
-	if _, err := x.With(foreignOption{}); !errors.Is(err, ext.ErrInvalidOption) {
-		t.Errorf("With error = %v; want ErrInvalidOption", err)
-	}
-
-	// An ns option applied to another extension reports ErrInvalidOption.
-	other := &namedExtension{name: "other"}
-	if err := (WithDirectory("x")).Apply(other); !errors.Is(err, ext.ErrInvalidOption) {
-		t.Errorf("Apply error = %v; want ErrInvalidOption", err)
-	}
-}
-
-// TestRegistryOverride drives the extension through the shared registry:
-// override replaces the extension only when every option applies, and the
-// replacement is what installs.
-func TestRegistryOverride(t *testing.T) {
-	r := ext.NewRegistry()
-	x, err := New(Config{Directory: testDir}, WithEnter(func(dir, name string, fn func() error) error { return fn() }))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	r.MustRegister(x)
-
-	s := &stubEnter{rec: &recorder{}}
-	if err := r.Override(Name, WithEnter(s.enter)); err != nil {
-		t.Fatalf("Override: %v", err)
-	}
-	h := &harness{t: t, rec: s.rec, commands: map[string]testscript.Cmd{}}
-	h.probe("probe", nil)
-
-	engine := testscript.NewEngine()
-	if err := r.Install(engine); err != nil {
 		t.Fatal(err)
 	}
-	for name, cmd := range h.commands {
-		if err := engine.Register(name, cmd); err != nil {
-			t.Fatal(err)
-		}
+	if got, want := strings.Join(original.rec.events, "|"), "enter /run/netns example|probe hi"; got != want {
+		t.Errorf("original events = %q; want %q", got, want)
 	}
-	state, err := testscript.NewState(context.Background(), t.TempDir(), nil)
-	if err != nil {
+
+	h.ns, h.rec = updated, replacement.rec
+	if _, err := h.run("ns example probe hi\n"); err != nil {
 		t.Fatal(err)
 	}
-	log := &strings.Builder{}
-	if err := execute(engine, state, "ns example probe hi\n", log); err != nil {
-		t.Fatalf("execute: %v", err)
+	if got, want := strings.Join(replacement.rec.events, "|"), "enter /replaced example|probe hi"; got != want {
+		t.Errorf("replacement events = %q; want %q", got, want)
 	}
-	if err := state.CloseAndWait(log); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	if got, want := strings.Join(s.rec.events, "|"), "enter /run/netns example|probe hi"; got != want {
-		t.Errorf("events = %q; want %q", got, want)
-	}
-
-	// A failing option leaves the registered extension untouched, a foreign
-	// option is rejected through the option interface, and options aimed at
-	// another extension cannot reach a non-configurable one.
-	if err := r.Override(Name, WithEnter(nil)); err == nil {
-		t.Error("Override accepted a nil enter")
-	}
-	if _, ok := r.Get(Name); !ok {
-		t.Error("the extension disappeared")
-	}
-	if err := r.Override(Name, foreignOption{}); err == nil || !errors.Is(err, ext.ErrInvalidOption) {
-		t.Errorf("Override error = %v; want ErrInvalidOption", err)
-	}
-	r.MustRegister(&namedExtension{name: "other"})
-	if err := r.Override("other", WithDirectory("x")); err == nil || !errors.Is(err, ext.ErrNotConfigurable) {
-		t.Errorf("Override error = %v; want ErrNotConfigurable", err)
-	}
-}
-
-// namedExtension is a minimal alien extension for rejection tests.
-type namedExtension struct {
-	name string
-}
-
-func (e *namedExtension) Name() string { return e.name }
-
-func (e *namedExtension) Install(*testscript.Engine) error { return nil }
-
-// foreignOption never applies to the ns extension.
-type foreignOption struct{}
-
-func (foreignOption) Apply(e ext.Extension) error {
-	return errors.Wrapf(ext.ErrInvalidOption, "does not apply to %T", e)
 }

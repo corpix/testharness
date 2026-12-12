@@ -10,7 +10,10 @@ import (
 // Builders are keyed by the configuration section type they claim.
 var (
 	buildersMu sync.RWMutex
-	builders   = map[reflect.Type]func(section any, opts BuildOptions) (Extension, error){}
+	builders   = map[reflect.Type]builder{
+		sectionType(buildNS):   sectionBuilder(buildNS),
+		sectionType(buildGRPC): sectionBuilder(buildGRPC),
+	}
 )
 
 // BuildOptions supplies shared inputs to registered builders.
@@ -38,11 +41,22 @@ func RegisterWithOptions[S any](build func(S, BuildOptions) (Extension, error)) 
 	if _, dup := builders[key]; dup {
 		panic(errors.Errorf("register builtin for section %T: already registered", claim))
 	}
-	builders[key] = func(section any, opts BuildOptions) (Extension, error) {
+	builders[key] = sectionBuilder(build)
+}
+
+type builder func(any, BuildOptions) (Extension, error)
+
+func sectionType[S any](func(S, BuildOptions) (Extension, error)) reflect.Type {
+	return reflect.TypeFor[S]()
+}
+
+func sectionBuilder[S any](build func(S, BuildOptions) (Extension, error)) builder {
+	return func(section any, opts BuildOptions) (Extension, error) {
 		cfg, ok := section.(S)
 		if !ok {
-			// Unreachable: BuildRegistry dispatches on the section's type.
-			return nil, errors.Errorf("builtin section is %T, want %T", section, claim)
+			// BuildRegistry dispatches on the section's type.
+			var expected S
+			return nil, errors.Errorf("builtin section is %T, want %T", section, expected)
 		}
 		return build(cfg, opts)
 	}
