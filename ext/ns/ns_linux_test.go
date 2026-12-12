@@ -321,7 +321,7 @@ func TestNSComposesWithEngineCapabilities(t *testing.T) {
 						})); err != nil {
 						return err
 					}
-					return s.Invoke(testscript.Call{Block: inv.Block()}).Err
+					return inv.Invoke(testscript.Call{Scope: s, Block: inv.Block()}).Err
 				})
 			})
 		return ih

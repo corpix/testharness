@@ -213,9 +213,7 @@ func (e *Extension) run(inv *testscript.Invocation) (testscript.Task, error) {
 			Name: inv.Args[1],
 			// The nested arguments stay as written: the invoked command
 			// expands them itself.
-			Args:          raw[2:],
-			Background:    inv.Background,
-			OperationName: inv.OperationName,
+			Args: raw[2:],
 		}
 	}
 
@@ -237,7 +235,7 @@ func (e *Extension) run(inv *testscript.Invocation) (testscript.Task, error) {
 				panicked, panicVal = true, r
 			}
 		}()
-		bodyErr = inv.Invoke(call).Err
+		bodyErr = inv.Forward(call).Err
 		bodyDone = true
 		return nil
 	})
