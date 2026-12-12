@@ -33,7 +33,19 @@ type App struct {
 // packages registered — and returns an application over the result. To start
 // from the standard defaults, use Defaults[Config].
 func New(cfg Config) (*App, error) {
-	exts, err := ext.Toolbox(cfg.NS, cfg.GRPC)
+	return NewWithOptions(cfg, AppOptions{})
+}
+
+// AppOptions supplies runtime settings for constructing an application.
+type AppOptions struct {
+	// ConfigDirectory is the base directory for relative paths in the
+	// supplied configuration. The default is the process working directory.
+	ConfigDirectory string
+}
+
+// NewWithOptions constructs an application using the supplied runtime settings.
+func NewWithOptions(cfg Config, opts AppOptions) (*App, error) {
+	exts, err := ext.Toolbox(cfg.NS, cfg.GRPC.WithConfigDirectory(opts.ConfigDirectory))
 	if err != nil {
 		return nil, err
 	}

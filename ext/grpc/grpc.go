@@ -116,7 +116,7 @@ func New(config Config, options ...Option) (*Extension, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	dir, err := filepath.Abs(".")
+	dir, err := filepath.Abs(config.directory)
 	if err != nil {
 		return nil, err
 	}

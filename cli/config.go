@@ -21,23 +21,23 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-func loadConfig[C any](path string, explicit bool, cfg *C) (bool, error) {
+func loadConfig[C any](path string, explicit bool, cfg *C) (string, error) {
 	if !explicit {
 		path = "testharness.yaml"
 	} else if path == "" {
-		return false, errors.New("--config requires a nonempty path")
+		return "", errors.New("--config requires a nonempty path")
 	}
 	data, err := os.ReadFile(path)
 	if !explicit && errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if err := decodeConfig(data, cfg); err != nil {
-		return false, errors.Errorf("%s: %w", path, err)
+		return "", errors.Errorf("%s: %w", path, err)
 	}
-	return true, nil
+	return path, nil
 }
 
 func decodeConfig(data []byte, cfg any) error {

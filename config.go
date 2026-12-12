@@ -16,6 +16,14 @@ type Config struct {
 	GRPC grpc.Config `yaml:"grpc"`
 }
 
+// Validate checks the standard configuration sections.
+func (c Config) Validate() error {
+	if err := c.NS.Validate(); err != nil {
+		return err
+	}
+	return c.GRPC.Validate()
+}
+
 // Distribution is the constraint a composed configuration satisfies by
 // embedding the standard Config: the CLI requires it to reach the standard
 // settings whatever sections the distribution adds.

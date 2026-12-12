@@ -16,6 +16,14 @@ import (
 type Config struct {
 	Defaults  Options             `yaml:"defaults" default:"{\"timeout\":\"0s\"}"`
 	Endpoints map[string]Endpoint `yaml:"endpoints" description:"Options by exact endpoint key."`
+
+	directory string
+}
+
+// WithConfigDirectory gives relative paths in this configuration a base directory.
+func (c Config) WithConfigDirectory(dir string) Config {
+	c.directory = dir
+	return c
 }
 
 // Endpoint optionally substitutes a target for its key.

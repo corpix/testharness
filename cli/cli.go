@@ -24,7 +24,6 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
-	"git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testscript"
 	urfave "github.com/urfave/cli/v3"
 	"go.yaml.in/yaml/v3"
@@ -194,10 +193,7 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 		return nil, err
 	}
 	validate := func(cfg *C) error {
-		if err := (*cfg).StandardConfig().NS.Validate(); err != nil {
-			return err
-		}
-		if err := (*cfg).StandardConfig().GRPC.Validate(); err != nil {
+		if err := (*cfg).StandardConfig().Validate(); err != nil {
 			return err
 		}
 		if opts.Validate != nil {
@@ -205,45 +201,40 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 		}
 		return nil
 	}
-	resolve := func(cmd *Subcommand, useFile bool) (C, error) {
+	resolve := func(cmd *Subcommand, useFile bool) (C, string, error) {
 		cfg, err := testharness.Defaults[C]()
 		if err != nil {
-			return cfg, errors.Errorf("configuration defaults: %w", err)
+			return cfg, "", errors.Errorf("configuration defaults: %w", err)
 		}
 		if err := validate(&cfg); err != nil {
-			return cfg, errors.Errorf("configuration defaults: %w", err)
+			return cfg, "", errors.Errorf("configuration defaults: %w", err)
 		}
 		if !useFile {
-			return cfg, nil
+			return cfg, "", nil
 		}
-		path, explicit := cmd.String("config"), cmd.IsSet("config")
-		loaded, err := loadConfig(path, explicit, &cfg)
+		path, err := loadConfig(cmd.String("config"), cmd.IsSet("config"), &cfg)
 		if err != nil {
-			return cfg, usageError(cmd, err, false)
+			return cfg, "", usageError(cmd, err, false)
 		}
-		if loaded {
+		if path != "" {
 			if err := validate(&cfg); err != nil {
-				if !explicit {
-					path = "testharness.yaml"
-				}
-				return cfg, usageError(cmd, errors.Errorf("%s: %w", path, err), false)
+				return cfg, "", usageError(cmd, errors.Errorf("%s: %w", path, err), false)
 			}
 		}
-		return cfg, nil
+		return cfg, path, nil
 	}
 	initialize := func(ctx context.Context, cmd *Subcommand) (context.Context, error) {
-		cfg, err := resolve(cmd, true)
+		cfg, path, err := resolve(cmd, true)
 		if err != nil {
 			return ctx, err
 		}
-		app, err := testharness.New(cfg.StandardConfig())
+		var appOpts testharness.AppOptions
+		if path != "" {
+			appOpts.ConfigDirectory = filepath.Dir(path)
+		}
+		app, err := testharness.NewWithOptions(cfg.StandardConfig(), appOpts)
 		if err != nil {
 			return ctx, err
-		}
-		if cmd.IsSet("config") {
-			if err := app.Extensions().Override(grpc.Name, grpc.WithConfigDirectory(filepath.Dir(cmd.String("config")))); err != nil {
-				return ctx, err
-			}
 		}
 		if opts.Configure != nil {
 			if err := opts.Configure(app, &cfg); err != nil {
@@ -379,7 +370,7 @@ func runCommand(initialize urfave.BeforeFunc) *Subcommand {
 	}
 }
 
-func configCommand[C any](resolve func(*Subcommand, bool) (C, error)) *Subcommand {
+func configCommand[C any](resolve func(*Subcommand, bool) (C, string, error)) *Subcommand {
 	group := &Subcommand{
 		Name: "config", Usage: "inspect or validate configuration",
 		HideHelpCommand: true, OnUsageError: onUsageError, Action: helpOrUnknown,
@@ -400,7 +391,7 @@ func configCommand[C any](resolve func(*Subcommand, bool) (C, error)) *Subcomman
 				}
 				w := cmd.Root().Writer
 				if spec.name == "schema" {
-					cfg, err := resolve(cmd, false)
+					cfg, _, err := resolve(cmd, false)
 					if err != nil {
 						return err
 					}
@@ -412,7 +403,7 @@ func configCommand[C any](resolve func(*Subcommand, bool) (C, error)) *Subcomman
 					enc.SetIndent("", "  ")
 					return enc.Encode(schema)
 				}
-				cfg, err := resolve(cmd, spec.name != "defaults")
+				cfg, _, err := resolve(cmd, spec.name != "defaults")
 				if err != nil || spec.name == "validate" {
 					return err
 				}
