@@ -2,6 +2,7 @@ package errors
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 
 	"github.com/pkg/errors"
@@ -49,6 +50,12 @@ func LogCallErr(fn func() error, fmt string, args ...any) {
 
 func LogCallErrCtx(ctx context.Context, fn func() error, fmt string, args ...any) {
 	LogCtx(ctx, fn(), fmt, args...)
+}
+
+// Join combines the non-nil errors and returns nil if there are none.
+// The result wraps each error and formats their messages on separate lines.
+func Join(errs ...error) error {
+	return stderrors.Join(errs...)
 }
 
 func Chain(err error, cause error) error {

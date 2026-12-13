@@ -13,7 +13,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	stderrors "errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -149,12 +148,12 @@ func (a *App) RunScript(ctx context.Context, run *Run) (Execution, error) {
 		var scriptErr, closeErr error
 		var closeLog bytes.Buffer
 		defer func() {
-			done <- stderrors.Join(scriptErr, closeErr)
+			done <- errors.Join(scriptErr, closeErr)
 		}()
 		defer func() {
 			if run.FailuresOnly && closeErr != nil {
 				var logErr error
-				defer func() { closeErr = stderrors.Join(closeErr, logErr) }()
+				defer func() { closeErr = errors.Join(closeErr, logErr) }()
 				a.runPhase(&logErr, name, "teardown transcript", func() error {
 					_, err := closeLog.WriteTo(log)
 					return err

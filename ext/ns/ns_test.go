@@ -7,7 +7,6 @@ package ns
 import (
 	"bufio"
 	"context"
-	stderrors "errors"
 	"io"
 	"runtime/debug"
 	"strings"
@@ -99,7 +98,7 @@ func (h *harness) run(program string) (string, error) {
 	log := &strings.Builder{}
 	execErr := h.execute(engine, state, program, log)
 	if closeErr := state.CloseAndWait(log); closeErr != nil {
-		execErr = stderrors.Join(execErr, closeErr)
+		execErr = errors.Join(execErr, closeErr)
 	}
 	return log.String(), execErr
 }

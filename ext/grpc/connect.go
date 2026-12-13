@@ -2,7 +2,6 @@ package grpc
 
 import (
 	"context"
-	stderrors "errors"
 	"slices"
 	"sync"
 
@@ -32,7 +31,7 @@ func (c *connection) close(context.Context) error {
 	c.closeOnce.Do(func() {
 		c.cancel()
 		c.network.stop()
-		c.closeErr = stderrors.Join(c.client.Close(), c.network.close())
+		c.closeErr = errors.Join(c.client.Close(), c.network.close())
 	})
 	return c.closeErr
 }

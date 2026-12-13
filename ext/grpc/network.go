@@ -2,7 +2,6 @@ package grpc
 
 import (
 	"context"
-	stderrors "errors"
 	"net"
 	"net/netip"
 	"net/url"
@@ -135,7 +134,7 @@ func (n *namespaceNetwork) dial(ctx context.Context, address string) (net.Conn, 
 		if err == nil {
 			return conn, nil
 		}
-		dialErr = stderrors.Join(dialErr, err)
+		dialErr = errors.Join(dialErr, err)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -181,7 +180,7 @@ func (n *namespaceNetwork) dialSocket(ctx context.Context, network, address stri
 		if conn != nil {
 			_ = conn.Close()
 		}
-		return nil, stderrors.Join(err, dialErr, ctx.Err())
+		return nil, errors.Join(err, dialErr, ctx.Err())
 	}
 	return conn, nil
 }

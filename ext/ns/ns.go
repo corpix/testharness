@@ -33,7 +33,6 @@
 package ns
 
 import (
-	stderrors "errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -245,7 +244,7 @@ func (e *Extension) run(inv *testscript.Invocation) (testscript.Task, error) {
 	if err != nil {
 		// Restoration failed after the body ran: the outcome is terminal,
 		// and the body's own outcome is preserved alongside the failure.
-		return nil, stderrors.Join(bodyErr, err)
+		return nil, errors.Join(bodyErr, err)
 	}
 	return nil, bodyErr
 }

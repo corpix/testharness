@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	stderrors "errors"
 	"strings"
 	"testing"
 
@@ -32,7 +31,7 @@ func runScript(t *testing.T, app *testharness.App, program string) (string, erro
 	closeErr := state.CloseAndWait(log)
 	err = execErr
 	if closeErr != nil {
-		err = stderrors.Join(err, closeErr)
+		err = errors.Join(err, closeErr)
 	}
 	return log.String(), err
 }

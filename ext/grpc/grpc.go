@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	stderrors "errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -239,7 +238,7 @@ func (e *Extension) openStream(bound *connection) testscript.Handler {
 		})
 		cleanup := func(context.Context) error { s.cleanup(); return nil }
 		if err := own(inv, cleanup); err != nil {
-			return nil, stderrors.Join(err, cleanup(context.Background()))
+			return nil, errors.Join(err, cleanup(context.Background()))
 		}
 		if err := publish(inv, s); err != nil {
 			return nil, err
@@ -372,7 +371,7 @@ func (e *Extension) connect(inv *testscript.Invocation) (testscript.Task, error)
 		return nil, testscript.OperationFailed(err)
 	}
 	if err := own(inv, conn.close); err != nil {
-		return nil, stderrors.Join(err, conn.close(context.Background()))
+		return nil, errors.Join(err, conn.close(context.Background()))
 	}
 	if err := publish(inv, conn); err != nil {
 		return nil, err
@@ -400,7 +399,7 @@ func (e *Extension) openConnection(ctx context.Context, target string, options s
 		return nil, errors.Wrap(err, "capture network namespace")
 	}
 	if err := network.validateTarget(target, e.resolvers); err != nil {
-		return nil, stderrors.Join(err, network.close())
+		return nil, errors.Join(err, network.close())
 	}
 	// grpc-go selects the first channel-local builder for a scheme.
 	dials := []grpc.DialOption{grpc.WithResolvers(network.builders(e.resolvers)...)}
@@ -415,10 +414,10 @@ func (e *Extension) openConnection(ctx context.Context, target string, options s
 	dials = network.socketDialer(dials)
 	client, err := grpc.NewClient(target, dials...)
 	if err != nil {
-		return nil, stderrors.Join(errors.Wrap(err, "construct channel"), network.close())
+		return nil, errors.Join(errors.Wrap(err, "construct channel"), network.close())
 	}
 	if err := network.validateTarget(client.CanonicalTarget(), e.resolvers); err != nil {
-		return nil, stderrors.Join(err, client.Close(), network.close())
+		return nil, errors.Join(err, client.Close(), network.close())
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	conn := &connection{
@@ -432,7 +431,7 @@ func (e *Extension) openConnection(ctx context.Context, target string, options s
 	}
 	if options.connectTimeout > 0 {
 		if err := e.connectionReady(ctx, client, options.connectTimeout); err != nil {
-			return nil, stderrors.Join(err, conn.close(context.Background()))
+			return nil, errors.Join(err, conn.close(context.Background()))
 		}
 	}
 	return conn, nil

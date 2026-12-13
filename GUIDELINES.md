@@ -33,9 +33,8 @@ No AI attribution in commits, comments, files, or reports.
 
 Error creation and classification go through
 `git.tatikoma.dev/corpix/atlas/errors`: import it as `errors` — Atlas imports
-never carry a prefix — and use its `New`, `Errorf`, `Wrap`, `Wrapf`, `Is` and
-`As`. `errors.Join` lives only in the standard library; when a file needs it,
-import the standard library as `stderrors "errors"` alongside.
+never carry a prefix — and use its `New`, `Errorf`, `Wrap`, `Wrapf`, `Is`,
+`As`, and `Join`.
 
 ## Extensions
 

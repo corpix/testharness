@@ -12,7 +12,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	stderrors "errors"
 	"fmt"
 	"io"
 	"os"
@@ -339,7 +338,7 @@ func usageError(cmd *Subcommand, err error, includeHelp bool) error {
 	root.Writer = &help
 	defer func() { root.Writer = writer }()
 	if helpErr := showHelp(cmd); helpErr != nil {
-		return Exit(stderrors.Join(err, helpErr), StatusUsage)
+		return Exit(errors.Join(err, helpErr), StatusUsage)
 	}
 	return Exit(&usageDiagnostic{error: err, help: help.String()}, StatusUsage)
 }
@@ -410,7 +409,7 @@ func configCommand[C any](resolve func(*Subcommand, bool) (C, string, error)) *S
 				}
 				enc := yaml.NewEncoder(w)
 				enc.SetIndent(2)
-				return stderrors.Join(enc.Encode(cfg), enc.Close())
+				return errors.Join(enc.Encode(cfg), enc.Close())
 			},
 		})
 	}
@@ -460,16 +459,16 @@ func runAction(ctx context.Context, cmd *Subcommand) error {
 	if !cmd.IsSet("workdir") && !cmd.Bool("work") {
 		if errors.Is(runErr, testscript.ErrShutdownIncomplete) {
 			if _, err := fmt.Fprintf(consoleText{stderr}, "WORK=%s (retained after incomplete shutdown)\n", workdir); err != nil {
-				runErr = stderrors.Join(runErr, err)
+				runErr = errors.Join(runErr, err)
 			}
 		} else if err := os.RemoveAll(workdir); err != nil {
-			runErr = stderrors.Join(runErr, errors.Errorf("remove working directory %s: %w", workdir, err))
+			runErr = errors.Join(runErr, errors.Errorf("remove working directory %s: %w", workdir, err))
 		}
 	}
 	elapsed := time.Since(start)
 	if runErr != nil {
 		if writeErr := printResult(stderr, "FAIL", name, elapsed, runErr.Error()); writeErr != nil {
-			return Exit(stderrors.Join(runErr, writeErr), StatusFailure)
+			return Exit(errors.Join(runErr, writeErr), StatusFailure)
 		}
 		return &renderedFailure{cause: runErr}
 	}

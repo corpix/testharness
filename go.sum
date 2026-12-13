@@ -1,5 +1,7 @@
 git.tatikoma.dev/corpix/atlas v0.0.0-20261209161352-30aed59596a6 h1:ZVRt0OyGADK5CQp6xdSzMWD5gE8F+P795kQ9lU2h5Lw=
 git.tatikoma.dev/corpix/atlas v0.0.0-20261209161352-30aed59596a6/go.mod h1:5ye1J+RleYw3a5VO6bfE6V2oycqxB3YGx2/vTfndHNI=
+git.tatikoma.dev/corpix/atlas v0.0.0-20261213194143-24a5482e7d7f h1:lzTsc1hHFuEDhfk4A0AKjBujY8OI7Um90oUmc/95n3w=
+git.tatikoma.dev/corpix/atlas v0.0.0-20261213194143-24a5482e7d7f/go.mod h1:5ye1J+RleYw3a5VO6bfE6V2oycqxB3YGx2/vTfndHNI=
 git.tatikoma.dev/corpix/netlink v0.0.0-20261209133105-54ada0bdd5c7 h1:4bw4vr55c2aHSujD3haWMyQx8F9rxiYejq0z/x72Mc8=
 git.tatikoma.dev/corpix/netlink v0.0.0-20261209133105-54ada0bdd5c7/go.mod h1:lEui7SPMd9fgxzHVGRAvTxsBGCF6PRH81o2kLWLWHgw=
 git.tatikoma.dev/corpix/testscript v0.0.0-20261213193451-0b799f2f22ef h1:8tPGZcLII4AsmXnRRj/hrgMlxfBzxlk6NPQVO83FMnw=
