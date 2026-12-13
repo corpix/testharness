@@ -1,0 +1,62 @@
+# Iteration over explicit values: one binding per value, in order, and the
+# previous state restored afterwards.
+env ITEM=original
+iter values NS core edge do
+    jq -rn --arg ns $NS '"visit " + $ns'
+end
+stdout '^visit edge$'
+
+env ITEM
+stdout '^ITEM=original$'
+
+# Each argument is exactly one value: quoting keeps the spaces together,
+# and an empty argument is one empty value.
+iter values LABEL 'a b' '' do
+    jq -rn --arg label $LABEL '"label [" + $label + "]"'
+end
+stdout '^label \[\]$'
+
+# jq turns a JSON document into lines; iter lines visits each one even
+# though every block execution replaces the captured stdout.
+exec cat peers.json
+jq -r '.peers[] | select(.kind == "wireguard") | .id'
+iter lines IFACE do
+    jq -rn --arg iface $IFACE '"link " + $iface'
+end
+stdout '^link wg1$'
+
+# Nested iteration over independently captured inputs: the inner source
+# reads the members each outer iteration selects.
+exec cat groups.json
+jq -r 'keys[]'
+iter lines GROUP do
+    exec cat groups.json
+    jq -r --arg group $GROUP '.[$group][]'
+    iter lines MEMBER do
+        jq -rn --arg member $MEMBER '"saw " + $member'
+    end
+end
+stdout '^saw e1$'
+
+# Composition with capture: a captured value expands into the iteration
+# arguments, and the block captures its own output again.
+exec cat response.json
+jq -r '.id'
+capture ID
+stdout '^peer-123$'
+
+iter values V $ID fixed do
+    jq -nc --arg v $V '{id:$v}'
+    capture REQUEST
+    jq -rn --argjson req $REQUEST '$req.id'
+end
+stdout '^fixed$'
+
+env REQUEST
+stdout '^REQUEST=\{"id":"fixed"\}$'
+-- peers.json --
+{"peers":[{"id":"eth0","kind":"physical"},{"id":"wg0","kind":"wireguard"},{"id":"wg1","kind":"wireguard"}]}
+-- groups.json --
+{"core":["c1","c2"],"edge":["e1"]}
+-- response.json --
+{"id":"peer-123","peers":["peer-1","peer-2"]}

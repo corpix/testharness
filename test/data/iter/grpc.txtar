@@ -1,0 +1,30 @@
+# The service's method list, one line per method, iterated straight from
+# the plain captured output.
+with grpc connect $TCP do
+    list fixture.Service
+    iter lines METHOD do
+        jq -rn --arg method $METHOD '"found " + $method'
+    end
+    stdout '^found fixture.Service/Watch$'
+
+    # A value from a gRPC response drives the next request: the response
+    # value is captured, expanded into the iteration arguments, and
+    # round-tripped through the fixture service.
+    call fixture.Service/Get --data '{"value":"iter"}'
+    jq -r '.value'
+    capture RESULT
+    stdout '^iter$'
+
+    iter values V $RESULT again do
+        jq -nc --arg v $V '{value:$v}'
+        capture REQUEST
+        call fixture.Service/Get --data $REQUEST
+        jq -e --arg v $V '.value == $v'
+    end
+    stdout '^true$'
+end
+
+# The iteration variable is restored after the whole invocation: METHOD
+# was absent before, and it is absent again.
+env METHOD
+stdout '^METHOD=$'
