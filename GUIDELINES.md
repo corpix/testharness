@@ -11,6 +11,13 @@ No AI attribution in commits, comments, files, or reports.
   to the component.
 - Define all methods of a type in one source file, including methods with
   value and pointer receivers.
+- Keep helper logic at the narrowest scope that owns it. When a helper
+  expresses a responsibility of an existing type, define it as a method in
+  that type's method file, even if it does not read receiver state. For logic
+  owned by a single caller, inline it or use a local function when naming the
+  operation improves readability. Use package-level helpers for operations
+  shared within the owning package or required at package scope. Place
+  helpers shared across packages in the appropriate `internal/` package.
 - Commit focused changes with a `<subsystem>: <what changed>` subject.
   Subsystems: `app:` for the library core — the application, script
   execution and configuration types, `cli:` for the process surface —
