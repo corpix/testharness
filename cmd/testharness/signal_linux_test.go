@@ -22,7 +22,7 @@ func TestBinarySignalCancellation(t *testing.T) {
 	// The child records its pid and replaces itself with sleep, so the test can
 	// check that cancellation reached it.
 	text := "exec sh -c 'echo $$ > pid; exec sleep 60'\n"
-	if err := os.WriteFile(script, []byte(text), 0666); err != nil {
+	if err := os.WriteFile(script, []byte(text), 0o666); err != nil {
 		t.Fatal(err)
 	}
 

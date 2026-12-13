@@ -6,13 +6,14 @@ import (
 	"io"
 	"sync"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testscript"
 	native "google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testscript"
 )
 
 type stream struct {
@@ -144,8 +145,10 @@ func newStream(parent context.Context, conn *connection, options settings, name 
 		d.close()
 		return nil, err
 	}
-	return &stream{client: client, method: method, descriptors: d, evidence: evidence,
-		codec: codec, ctx: ctx, end: end, done: make(chan struct{})}, nil
+	return &stream{
+		client: client, method: method, descriptors: d, evidence: evidence,
+		codec: codec, ctx: ctx, end: end, done: make(chan struct{}),
+	}, nil
 }
 
 type streamAction uint8

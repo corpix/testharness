@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testscript"
 	native "google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/encoding"
@@ -21,6 +19,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testscript"
 )
 
 func (e *Extension) connectionCommands(bound *connection) commands {
@@ -147,10 +148,12 @@ func operationError(ctx context.Context, stage string, err error) error {
 
 // Observe trailers on the latest native attempt only. They are evidence that
 // the peer responded, not a way to recover the raw grpc-status header.
-type trailerObserver struct{}
-type trailerKey struct{}
-type attemptKey struct{}
-type trailerEvidence struct{ latest atomic.Pointer[atomic.Bool] }
+type (
+	trailerObserver struct{}
+	trailerKey      struct{}
+	attemptKey      struct{}
+	trailerEvidence struct{ latest atomic.Pointer[atomic.Bool] }
+)
 
 func watchTrailers(ctx context.Context) (context.Context, *trailerEvidence) {
 	state := &trailerEvidence{}
@@ -165,6 +168,7 @@ func (trailerObserver) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.
 	}
 	return ctx
 }
+
 func (trailerObserver) HandleRPC(ctx context.Context, event stats.RPCStats) {
 	if _, ok := event.(*stats.InTrailer); ok {
 		if trailer, ok := ctx.Value(attemptKey{}).(*atomic.Bool); ok {
@@ -172,6 +176,7 @@ func (trailerObserver) HandleRPC(ctx context.Context, event stats.RPCStats) {
 		}
 	}
 }
+
 func (trailerObserver) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context { return ctx }
 func (trailerObserver) HandleConn(context.Context, stats.ConnStats)                       {}
 
@@ -187,6 +192,7 @@ func (*rpcCodec) Name() string { return "proto" }
 func (*rpcCodec) Marshal(msg any) (mem.BufferSlice, error) {
 	return encoding.GetCodecV2("proto").Marshal(msg)
 }
+
 func (codec *rpcCodec) Unmarshal(data mem.BufferSlice, msg any) error {
 	if message, ok := msg.(*dynamicpb.Message); ok {
 		options := proto.UnmarshalOptions{Resolver: codec.descriptors.types}
@@ -235,8 +241,10 @@ func localStatus(result *status.Status) bool {
 	message := result.Message()
 	switch result.Code() {
 	case codes.ResourceExhausted:
-		for _, prefix := range []string{"grpc: received message larger than max", "grpc: received message after decompression larger than max",
-			"grpc: message after decompression larger than max", "trying to send message larger than max"} {
+		for _, prefix := range []string{
+			"grpc: received message larger than max", "grpc: received message after decompression larger than max",
+			"grpc: message after decompression larger than max", "trying to send message larger than max",
+		} {
 			if strings.HasPrefix(message, prefix) {
 				return true
 			}

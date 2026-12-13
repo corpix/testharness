@@ -17,13 +17,14 @@ import (
 	"testing"
 	"time"
 
-	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"golang.org/x/tools/txtar"
 	native "google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/types/descriptorpb"
+
+	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 )
 
 func listen(t testing.TB, network, address string) net.Listener {
@@ -58,7 +59,7 @@ func RPCFixtures(t testing.TB) (cfg client.Config, dir string, env []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "fixture.pb"), data, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "fixture.pb"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	plaintext := true

@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testscript"
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/wellknownimports"
 	"github.com/jhump/protoreflect/v2/grpcreflect"
@@ -19,6 +17,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testscript"
+
 	// Reflection can omit dependencies that are standard protobuf imports.
 	_ "google.golang.org/protobuf/types/known/anypb"
 	_ "google.golang.org/protobuf/types/known/apipb"

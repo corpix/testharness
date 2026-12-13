@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"slices"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testscript"
-	native "google.golang.org/grpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/resolver"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/internal/ptr"
+	"git.tatikoma.dev/corpix/testscript"
 )
 
 const Name = "grpc"
@@ -19,138 +21,11 @@ const Name = "grpc"
 type Extension struct {
 	config      Config
 	dir         string
-	dialOptions []native.DialOption
-	callOptions []native.CallOption
+	dialOptions []grpc.DialOption
+	callOptions []grpc.CallOption
 	transport   credentials.TransportCredentials
 	perRPC      credentials.PerRPCCredentials
 	resolvers   []resolver.Builder
-}
-
-// Option configures an [Extension].
-type Option func(*Extension) error
-
-// WithConfigDirectory sets the base for paths originating in configuration.
-func WithConfigDirectory(dir string) Option {
-	return func(e *Extension) error {
-		abs, err := filepath.Abs(dir)
-		if err != nil {
-			return err
-		}
-		e.dir = abs
-		return nil
-	}
-}
-
-// WithDialOptions adds native channel options. Use the typed options below
-// for credentials and resolvers. The isolated path controls socket creation.
-func WithDialOptions(options ...native.DialOption) Option {
-	options = slices.Clone(options)
-	return func(e *Extension) error {
-		e.dialOptions = append(slices.Clone(e.dialOptions), options...)
-		return nil
-	}
-}
-
-// WithCallOptions adds native options to application and reflection RPCs.
-func WithCallOptions(options ...native.CallOption) Option {
-	options = slices.Clone(options)
-	return func(e *Extension) error {
-		e.callOptions = append(slices.Clone(e.callOptions), options...)
-		return nil
-	}
-}
-
-// WithTransportCredentials selects credentials for connections using the
-// default transport security settings.
-func WithTransportCredentials(creds credentials.TransportCredentials) Option {
-	return func(e *Extension) error {
-		if creds == nil {
-			return errors.New("grpc: nil transport credentials")
-		}
-		e.transport = creds.Clone()
-		return nil
-	}
-}
-
-// WithPerRPCCredentials supplies native credentials to every RPC.
-func WithPerRPCCredentials(creds credentials.PerRPCCredentials) Option {
-	return func(e *Extension) error {
-		if creds == nil {
-			return errors.New("grpc: nil per-RPC credentials")
-		}
-		e.perRPC = creds
-		return nil
-	}
-}
-
-// WithResolvers supplies channel-local builders. In an isolated namespace,
-// additional schemes must resolve without opening sockets outside that namespace.
-func WithResolvers(builders ...resolver.Builder) Option {
-	builders = slices.Clone(builders)
-	return func(e *Extension) error {
-		for _, builder := range builders {
-			if builder == nil || builder.Scheme() == "" {
-				return errors.New("grpc: invalid resolver builder")
-			}
-		}
-		e.resolvers = append(slices.Clone(e.resolvers), builders...)
-		return nil
-	}
-}
-
-// New validates configuration and constructs an extension.
-func New(config Config, options ...Option) (*Extension, error) {
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	dir, err := filepath.Abs(".")
-	if err != nil {
-		return nil, err
-	}
-	cloned := Config{Defaults: copyOptions(config.Defaults), Endpoints: make(map[string]Endpoint, len(config.Endpoints))}
-	for name, endpoint := range config.Endpoints {
-		cloned.Endpoints[name] = Endpoint{Target: copyValue(endpoint.Target), Options: copyOptions(endpoint.Options)}
-	}
-	e := &Extension{config: cloned, dir: dir}
-	for _, option := range options {
-		if err := option(e); err != nil {
-			return nil, err
-		}
-	}
-	return e, nil
-}
-
-func copyValue[T any](src *T) *T {
-	if src == nil {
-		return nil
-	}
-	value := *src
-	return &value
-}
-
-func copyOptions(o Options) Options {
-	o.Timeout, o.ConnectTimeout = copyValue(o.Timeout), copyValue(o.ConnectTimeout)
-	o.MaxRecv, o.MaxSend = copyValue(o.MaxRecv), copyValue(o.MaxSend)
-	o.Plaintext, o.Insecure = copyValue(o.Plaintext), copyValue(o.Insecure)
-	o.WaitForReady, o.Reflection = copyValue(o.WaitForReady), copyValue(o.Reflection)
-	o.CAcert, o.Cert, o.Key = copyValue(o.CAcert), copyValue(o.Cert), copyValue(o.Key)
-	o.Authority, o.Protoset = copyValue(o.Authority), copyValue(o.Protoset)
-	if o.Proto != nil {
-		paths := slices.Clone(*o.Proto)
-		o.Proto = &paths
-	}
-	if o.ImportPath != nil {
-		paths := slices.Clone(*o.ImportPath)
-		o.ImportPath = &paths
-	}
-	if o.Headers != nil {
-		headers := make(map[string][]string, len(*o.Headers))
-		for key, values := range *o.Headers {
-			headers[key] = slices.Clone(values)
-		}
-		o.Headers = &headers
-	}
-	return o
 }
 
 func (e *Extension) Name() string { return Name }
@@ -166,6 +41,34 @@ func (e *Extension) With(options ...Option) (*Extension, error) {
 	return &clone, nil
 }
 
+// New validates configuration and constructs an extension.
+func New(config Config, options ...Option) (*Extension, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		return nil, err
+	}
+	cloned := Config{
+		Defaults:  copyOptions(config.Defaults),
+		Endpoints: make(map[string]Endpoint, len(config.Endpoints)),
+	}
+	for name, endpoint := range config.Endpoints {
+		cloned.Endpoints[name] = Endpoint{
+			Target:  ptr.Clone(endpoint.Target),
+			Options: copyOptions(endpoint.Options),
+		}
+	}
+	e := &Extension{config: cloned, dir: dir}
+	for _, option := range options {
+		if err := option(e); err != nil {
+			return nil, err
+		}
+	}
+	return e, nil
+}
+
 type commands map[string]testscript.Cmd
 
 func (e *Extension) Install(engine *testscript.Engine) error {
@@ -174,8 +77,14 @@ func (e *Extension) Install(engine *testscript.Engine) error {
 		group[key] = cmd
 	}
 	group["connect"] = command("open a gRPC connection", "TARGET [OPTIONS]", testscript.Both(e.connect))
-	return engine.Register(Name, command("invoke a native gRPC operation",
-		"connect|call|stream|send|recv|close-send|finish|list|describe ...", testscript.Both(group.run)))
+	return engine.Register(
+		Name,
+		command(
+			"invoke a gRPC operation",
+			"connect|call|stream|send|recv|close-send|finish|list|describe ...",
+			testscript.Both(group.run),
+		),
+	)
 }
 
 func (group commands) run(inv *testscript.Invocation) (testscript.Task, error) {
@@ -202,10 +111,6 @@ func (group commands) run(inv *testscript.Invocation) (testscript.Task, error) {
 		return nil, testscript.Usage(errors.Errorf("usage: grpc %s %s", name, cmd.Usage().Args))
 	}
 	return task, err
-}
-
-func command(summary, args string, handlers testscript.Handlers) testscript.Cmd {
-	return testscript.Command(testscript.CmdUsage{Summary: summary, Args: args}, handlers)
 }
 
 func (group commands) bind(scope *testscript.Scope) error {
@@ -254,4 +159,33 @@ func publish(inv *testscript.Invocation, value any) error {
 		return testscript.Usage(errors.New("resource requires a named background operation"))
 	}
 	return inv.Publish(value)
+}
+
+func command(summary, args string, handlers testscript.Handlers) testscript.Cmd {
+	return testscript.Command(testscript.CmdUsage{Summary: summary, Args: args}, handlers)
+}
+
+func copyOptions(o Options) Options {
+	o.Timeout, o.ConnectTimeout = ptr.Clone(o.Timeout), ptr.Clone(o.ConnectTimeout)
+	o.MaxRecv, o.MaxSend = ptr.Clone(o.MaxRecv), ptr.Clone(o.MaxSend)
+	o.Plaintext, o.Insecure = ptr.Clone(o.Plaintext), ptr.Clone(o.Insecure)
+	o.WaitForReady, o.Reflection = ptr.Clone(o.WaitForReady), ptr.Clone(o.Reflection)
+	o.CAcert, o.Cert, o.Key = ptr.Clone(o.CAcert), ptr.Clone(o.Cert), ptr.Clone(o.Key)
+	o.Authority, o.Protoset = ptr.Clone(o.Authority), ptr.Clone(o.Protoset)
+	if o.Proto != nil {
+		paths := slices.Clone(*o.Proto)
+		o.Proto = &paths
+	}
+	if o.ImportPath != nil {
+		paths := slices.Clone(*o.ImportPath)
+		o.ImportPath = &paths
+	}
+	if o.Headers != nil {
+		headers := make(map[string][]string, len(*o.Headers))
+		for key, values := range *o.Headers {
+			headers[key] = slices.Clone(values)
+		}
+		o.Headers = &headers
+	}
+	return o
 }

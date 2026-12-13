@@ -309,7 +309,7 @@ func TestRunUsageErrors(t *testing.T) {
 
 func TestRunExecutesScript(t *testing.T) {
 	fixture := filepath.Join(t.TempDir(), "hello.txtar")
-	if err := os.WriteFile(fixture, []byte("# hello\n\necho 'hello, world'\nstdout '^hello, world$'\n"), 0666); err != nil {
+	if err := os.WriteFile(fixture, []byte("# hello\n\necho 'hello, world'\nstdout '^hello, world$'\n"), 0o666); err != nil {
 		t.Fatal(err)
 	}
 	stdout, _, err := inProcess(t, "run", "-C", t.TempDir(), fixture)
@@ -322,7 +322,7 @@ func TestRunExecutesScript(t *testing.T) {
 		t.Errorf("stdout = %q; want no transcript of passing sections", stdout.String())
 	}
 
-	if err := os.WriteFile(fixture, []byte("# fail\n\nexec false\n"), 0666); err != nil {
+	if err := os.WriteFile(fixture, []byte("# fail\n\nexec false\n"), 0o666); err != nil {
 		t.Fatal(err)
 	}
 	stdout, stderr, err := inProcess(t, "run", fixture)

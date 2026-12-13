@@ -65,7 +65,7 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "script.txtar")
-			if err := os.WriteFile(path, []byte(mode.script), 0600); err != nil {
+			if err := os.WriteFile(path, []byte(mode.script), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

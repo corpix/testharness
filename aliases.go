@@ -1,9 +1,10 @@
 package testharness
 
 import (
+	"golang.org/x/tools/txtar"
+
 	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
-	"golang.org/x/tools/txtar"
 )
 
 // Script commands and the engine use the same types in either package.

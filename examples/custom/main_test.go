@@ -33,11 +33,11 @@ func TestRunStandardAndCustom(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "mixed.txtar")
 	path := filepath.Join(dir, "custom.yaml")
-	if err := os.WriteFile(path, []byte("reverse:\n  suffix: '!'\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("reverse:\n  suffix: '!'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	text := "reverse 'standard and custom'\nstdout '^motsuc dna dradnats!$'\n"
-	if err := os.WriteFile(script, []byte(text), 0666); err != nil {
+	if err := os.WriteFile(script, []byte(text), 0o666); err != nil {
 		t.Fatal(err)
 	}
 

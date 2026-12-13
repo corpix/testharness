@@ -3,13 +3,16 @@ package grpc
 import (
 	"encoding/base64"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
 	"google.golang.org/grpc/metadata"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/internal/config"
+	"git.tatikoma.dev/corpix/testharness/internal/path"
+	"git.tatikoma.dev/corpix/testharness/internal/ptr"
 )
 
 // Config contains the defaults and exact endpoint keys available to scripts.
@@ -58,20 +61,25 @@ type settings struct {
 }
 
 func (c Config) Validate() error {
-	var defaults settings
-	if err := defaults.apply(c.Defaults, "."); err != nil {
+	var (
+		defaults settings
+		err      error
+	)
+	err = defaults.apply(c.Defaults, ".")
+	if err != nil {
 		return errors.Wrap(err, "grpc.defaults")
 	}
-	if err := defaults.validate(); err != nil {
+	err = defaults.validate()
+	if err != nil {
 		return errors.Wrap(err, "grpc.defaults")
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Endpoints)) {
 		endpoint := c.Endpoints[name]
-		if !validTarget(name) || endpoint.Target != nil && !validTarget(*endpoint.Target) {
+		if !config.IsNonEmptyASCII(name) || endpoint.Target != nil && !config.IsNonEmptyASCII(*endpoint.Target) {
 			return errors.Errorf("grpc.endpoints[%q]: endpoint and target must be nonempty and contain no control characters", name)
 		}
 		effective := defaults
-		err := effective.apply(endpoint.Options, ".")
+		err = effective.apply(endpoint.Options, ".")
 		if err == nil {
 			err = effective.validate()
 		}
@@ -82,96 +90,86 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func validTarget(s string) bool {
-	return strings.TrimSpace(s) != "" && strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r == 127 }) == -1
-}
-
-func assign[T any](dst *T, src *T) {
-	if src != nil {
-		*dst = *src
-	}
-}
-
-func pathAt(base, path string) string {
-	if path == "" || filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(base, path)
-}
-
-func duration(s *string, field string, dst *time.Duration) error {
-	if s == nil {
-		return nil
-	}
-	n, err := time.ParseDuration(*s)
-	if err != nil || n < 0 {
-		return errors.Errorf("%s must be a nonnegative Go duration", field)
-	}
-	*dst = n
-	return nil
-}
-
 func (s *settings) apply(o Options, base string) error {
-	if err := s.applyRPC(o); err != nil {
+	err := s.applyRPC(o)
+	if err != nil {
 		return err
 	}
-	if err := duration(o.ConnectTimeout, "connect-timeout", &s.connectTimeout); err != nil {
+	err = s.applyRPCAuth(o, base)
+	if err != nil {
 		return err
-	}
-	assign(&s.maxRecv, o.MaxRecv)
-	assign(&s.maxSend, o.MaxSend)
-	assign(&s.plaintext, o.Plaintext)
-	assign(&s.insecure, o.Insecure)
-	assign(&s.authority, o.Authority)
-	for _, field := range []struct {
-		name string
-		src  *string
-		dst  *string
-	}{{"cacert", o.CAcert, &s.cacert}, {"cert", o.Cert, &s.cert}, {"key", o.Key, &s.key}} {
-		if field.src != nil {
-			if strings.ContainsRune(*field.src, 0) {
-				return errors.Errorf("%s contains NUL", field.name)
-			}
-			*field.dst = pathAt(base, *field.src)
-		}
 	}
 	return s.applyDescriptors(o, base)
 }
 
 func (s *settings) applyRPC(o Options) error {
-	if err := duration(o.Timeout, "timeout", &s.timeout); err != nil {
-		return err
-	}
-	if o.WaitForReady != nil {
-		v := *o.WaitForReady
-		s.waitForReady = &v
-	}
-	if o.Headers == nil {
-		return nil
-	}
-	headers, err := decodeHeaders(*o.Headers)
+	err := config.Duration(o.Timeout, "timeout", &s.timeout)
 	if err != nil {
 		return err
 	}
-	prior := s.headers.Copy()
-	if len(headers) == 0 || prior == nil {
-		prior = make(metadata.MD)
+	s.waitForReady = ptr.Clone(o.WaitForReady)
+	if o.Headers != nil {
+		headers, err := decodeHeaders(*o.Headers)
+		if err != nil {
+			return err
+		}
+		prior := s.headers.Copy()
+		if len(headers) == 0 || prior == nil {
+			prior = make(metadata.MD)
+		}
+		for key, values := range headers {
+			if len(values) == 0 {
+				delete(prior, key)
+			} else {
+				prior[key] = values
+			}
+		}
+		s.headers = prior
 	}
-	for key, values := range headers {
-		if len(values) == 0 {
-			delete(prior, key)
-		} else {
-			prior[key] = values
+
+	err = config.Duration(o.ConnectTimeout, "connect-timeout", &s.connectTimeout)
+	if err != nil {
+		return err
+	}
+	ptr.Assign(&s.maxRecv, o.MaxRecv)
+	ptr.Assign(&s.maxSend, o.MaxSend)
+
+	return nil
+}
+
+func (s *settings) applyRPCAuth(o Options, base string) error {
+	var err error
+	ptr.Assign(&s.plaintext, o.Plaintext)
+	ptr.Assign(&s.insecure, o.Insecure)
+	ptr.Assign(&s.authority, o.Authority)
+	for _, field := range []struct {
+		name string
+		src  *string
+		dst  *string
+	}{
+		{"cacert", o.CAcert, &s.cacert},
+		{"cert", o.Cert, &s.cert},
+		{"key", o.Key, &s.key},
+	} {
+		if field.src != nil {
+			*field.dst, err = path.At(base, *field.src)
+			if err != nil {
+				return err
+			}
 		}
 	}
-	s.headers = prior
+
 	return nil
 }
 
 func (s *settings) applyDescriptors(o Options, base string) error {
-	protoset := o.Protoset != nil && *o.Protoset != ""
-	source := o.Proto != nil && len(*o.Proto) != 0
-	reflect := o.Reflection != nil && *o.Reflection
+	var (
+		protoset = o.Protoset != nil && *o.Protoset != ""
+		source   = o.Proto != nil && len(*o.Proto) != 0
+		reflect  = o.Reflection != nil && *o.Reflection
+		err      error
+	)
+
 	if reflect && (protoset || source) || protoset && source {
 		return errors.New("select one descriptor source")
 	}
@@ -184,43 +182,30 @@ func (s *settings) applyDescriptors(o Options, base string) error {
 	if reflect || protoset {
 		s.proto, s.importPath = nil, nil
 	}
-	if o.Reflection != nil {
-		v := *o.Reflection
-		s.reflection = &v
-	}
+	s.reflection = ptr.Clone(o.Reflection)
+
 	if o.Protoset != nil {
-		if strings.ContainsRune(*o.Protoset, 0) {
-			return errors.New("protoset contains NUL")
+		s.protoset, err = path.At(base, *o.Protoset)
+		if err != nil {
+			return errors.Wrap(err, "protoset")
 		}
-		s.protoset = pathAt(base, *o.Protoset)
 	}
 	if o.Proto != nil {
 		s.protoBase = base
-		paths, err := pathsAt(base, *o.Proto)
+		paths, err := path.At(base, *o.Proto)
 		if err != nil {
 			return errors.Wrap(err, "proto")
 		}
 		s.proto = paths
 	}
 	if o.ImportPath != nil {
-		paths, err := pathsAt(base, *o.ImportPath)
+		paths, err := path.At(base, *o.ImportPath)
 		if err != nil {
 			return errors.Wrap(err, "import-path")
 		}
 		s.importPath = paths
 	}
 	return nil
-}
-
-func pathsAt(base string, paths []string) ([]string, error) {
-	out := make([]string, len(paths))
-	for i, path := range paths {
-		if path == "" || strings.ContainsRune(path, 0) {
-			return nil, errors.New("paths must be nonempty and contain no NUL")
-		}
-		out[i] = pathAt(base, path)
-	}
-	return out, nil
 }
 
 func (s settings) validate() error {

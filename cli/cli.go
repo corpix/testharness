@@ -22,12 +22,13 @@ import (
 	"syscall"
 	"time"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testharness"
-	"git.tatikoma.dev/corpix/testscript"
 	urfave "github.com/urfave/cli/v3"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/tools/txtar"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness"
+	"git.tatikoma.dev/corpix/testscript"
 )
 
 // The CLI contracts subcommands are written against.

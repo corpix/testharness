@@ -13,13 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/tools/txtar"
+
 	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/internal/test"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
 	grpcdata "git.tatikoma.dev/corpix/testharness/test/data/grpc"
-	"go.yaml.in/yaml/v3"
-	"golang.org/x/tools/txtar"
 )
 
 func TestGRPCConfig(t *testing.T) {
@@ -58,7 +59,7 @@ func runGRPCFixture(t *testing.T, name string, cfg client.Config, configDir stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config, data, 0600); err != nil {
+	if err := os.WriteFile(config, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -159,7 +160,7 @@ func TestGRPCNamespaceReconnect(t *testing.T) {
 		}
 	}
 	servers.Rotate(t)
-	if err := os.WriteFile(filepath.Join(gate, "ready"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(gate, "ready"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	result := <-done

@@ -15,12 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	atlasnet "git.tatikoma.dev/corpix/atlas/net"
 	"golang.org/x/sys/unix"
 	native "google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/resolver"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	atlasnet "git.tatikoma.dev/corpix/atlas/net"
 )
 
 type namespaceNetwork struct {

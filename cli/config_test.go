@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/cli"
-	"go.yaml.in/yaml/v3"
 )
 
 func TestConfigSelection(t *testing.T) {
@@ -529,7 +530,7 @@ func TestConfigShapeAcceptsContractFields(t *testing.T) {
 
 func write(t *testing.T, path, data string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

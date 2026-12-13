@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/tools/txtar"
+
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testscript"
-	"golang.org/x/tools/txtar"
 )
 
 func TestRunScriptReportsGoexitDuringExecutionAndTeardown(t *testing.T) {

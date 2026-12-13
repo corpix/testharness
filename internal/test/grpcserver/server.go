@@ -69,10 +69,12 @@ func New(t testing.TB, alphaOnly bool, opts ...grpc.ServerOption) *Server {
 		method := s.File.Services().Get(0).Methods().Get(i)
 		name := string(method.Name())
 		if method.IsStreamingClient() || method.IsStreamingServer() {
-			desc.Streams = append(desc.Streams, grpc.StreamDesc{StreamName: name, ClientStreams: method.IsStreamingClient(),
+			desc.Streams = append(desc.Streams, grpc.StreamDesc{
+				StreamName: name, ClientStreams: method.IsStreamingClient(),
 				ServerStreams: method.IsStreamingServer(), Handler: func(_ any, stream grpc.ServerStream) error {
 					return s.stream(name, stream)
-				}})
+				},
+			})
 		} else {
 			desc.Methods = append(desc.Methods, grpc.MethodDesc{MethodName: name, Handler: func(_ any, ctx context.Context, decode func(any) error, intercept grpc.UnaryServerInterceptor) (any, error) {
 				request := s.message()

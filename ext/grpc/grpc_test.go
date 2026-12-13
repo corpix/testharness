@@ -11,16 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/tools/txtar"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/resolver"
+
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/ext"
 	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	grpcdata "git.tatikoma.dev/corpix/testharness/test/data/grpc"
 	"git.tatikoma.dev/corpix/testscript"
-	"golang.org/x/tools/txtar"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/resolver"
 )
 
 func pointer[T any](value T) *T { return &value }

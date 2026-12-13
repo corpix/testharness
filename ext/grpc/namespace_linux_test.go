@@ -11,11 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/tools/txtar"
+
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	"git.tatikoma.dev/corpix/testharness/internal/test/namespace"
 	"git.tatikoma.dev/corpix/testscript"
-	"golang.org/x/tools/txtar"
 )
 
 func TestNamespaceNetwork(t *testing.T) {
@@ -79,8 +80,10 @@ wait *conn
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	var log bytes.Buffer
-	_, err = app.RunScript(ctx, &testharness.Run{Workdir: t.TempDir(), Script: archive, Log: &log,
-		Environ: append(os.Environ(), "TARGET="+servers.Target, "ABSTRACT="+servers.Abstract)})
+	_, err = app.RunScript(ctx, &testharness.Run{
+		Workdir: t.TempDir(), Script: archive, Log: &log,
+		Environ: append(os.Environ(), "TARGET="+servers.Target, "ABSTRACT="+servers.Abstract),
+	})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, &log)
 	}

@@ -10,13 +10,16 @@ import (
 	"sync"
 	"time"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testscript"
 	native "google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/internal/config"
+	"git.tatikoma.dev/corpix/testharness/internal/ptr"
+	"git.tatikoma.dev/corpix/testscript"
 )
 
 type connection struct {
@@ -32,7 +35,7 @@ type connection struct {
 }
 
 func (e *Extension) connect(inv *testscript.Invocation) (testscript.Task, error) {
-	if len(inv.Args) == 0 || !validTarget(inv.Args[0]) {
+	if len(inv.Args) == 0 || !config.IsNonEmptyASCII(inv.Args[0]) {
 		return nil, testscript.ErrUsage
 	}
 	if inv.Background && inv.OperationName == "" {
@@ -44,7 +47,7 @@ func (e *Extension) connect(inv *testscript.Invocation) (testscript.Task, error)
 	}
 	target := inv.Args[0]
 	if endpoint, ok := e.config.Endpoints[target]; ok {
-		assign(&target, endpoint.Target)
+		ptr.Assign(&target, endpoint.Target)
 		if err := options.apply(endpoint.Options, e.dir); err != nil {
 			return nil, err
 		}
@@ -123,16 +126,24 @@ func (e *Extension) openConnection(ctx context.Context, target string, options s
 		return nil, stderrors.Join(err, client.Close(), network.close())
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
-	conn := &connection{client: client, options: options, callOptions: e.callOptions, local: local, lifetime: lifetime, cancel: cancel, network: network}
+	conn := &connection{
+		client:      client,
+		options:     options,
+		callOptions: e.callOptions,
+		local:       local,
+		lifetime:    lifetime,
+		cancel:      cancel,
+		network:     network,
+	}
 	if options.connectTimeout > 0 {
-		if err := ready(ctx, client, options.connectTimeout); err != nil {
+		if err := e.connectionReady(ctx, client, options.connectTimeout); err != nil {
 			return nil, stderrors.Join(err, conn.close(context.Background()))
 		}
 	}
 	return conn, nil
 }
 
-func ready(parent context.Context, client *native.ClientConn, timeout time.Duration) error {
+func (e *Extension) connectionReady(parent context.Context, client *native.ClientConn, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	for {

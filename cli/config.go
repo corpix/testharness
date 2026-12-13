@@ -16,9 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
 	"github.com/swaggest/jsonschema-go"
 	"go.yaml.in/yaml/v3"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
 )
 
 func loadConfig[C any](path string, explicit bool, cfg *C) (string, error) {
