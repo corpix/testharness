@@ -1,0 +1,65 @@
+# Options, output modes, and the option terminator.
+jq -n '1 + 2'
+stdout '^3$'
+
+jq -nc '{b:2,a:1}'
+stdout '^\{"a":1,"b":2\}$'
+
+jq --null-input --compact-output '[3,1,2]'
+stdout '^\[3,1,2\]$'
+
+jq -n '"café ♦"'
+stdout '^"café ♦"$'
+
+jq -n '"a\tb"'
+stdout '^"a\\tb"$'
+
+jq -nr '"raw string"'
+stdout '^raw string$'
+
+# Raw output only changes strings; other values stay JSON-encoded.
+jq -nr '[1,"two",null]'
+cmp stdout raw-nonstring.json
+
+jq -nr '42'
+stdout '^42$'
+
+jq -nr 'null'
+stdout '^null$'
+
+jq -n '{a:{b:[1]}}'
+cmp stdout pretty.json
+
+jq -n '1,2,3'
+cmp stdout results.txt
+
+# Combined short options and the terminator.
+jq -ne '1 + 1 == 2'
+stdout '^true$'
+
+jq -n -- '-1'
+stdout '^-1$'
+
+# jq replaces the captured stdout and composes with the commands around it.
+echo '{"ready":true}'
+jq -e '.ready == true'
+stdout '^true$'
+
+-- pretty.json --
+{
+  "a": {
+    "b": [
+      1
+    ]
+  }
+}
+-- results.txt --
+1
+2
+3
+-- raw-nonstring.json --
+[
+  1,
+  "two",
+  null
+]

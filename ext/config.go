@@ -5,6 +5,7 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness/ext/grpc"
+	"git.tatikoma.dev/corpix/testharness/ext/jq"
 	"git.tatikoma.dev/corpix/testharness/ext/ns"
 	"git.tatikoma.dev/corpix/testscript"
 )
@@ -27,9 +28,15 @@ func (c Config) Validate() error {
 	return c.GRPC.Validate()
 }
 
-// BuildRegistry builds the configured standard extensions.
+// BuildRegistry builds the configured standard extensions and registers the
+// configuration-free jq command.
 func (c Config) BuildRegistry(opts BuildOptions) (*Registry, error) {
-	return BuildRegistry(opts, c.NS, c.GRPC)
+	reg, err := BuildRegistry(opts, c.NS, c.GRPC)
+	if err != nil {
+		return nil, err
+	}
+	reg.MustRegister(jq.New())
+	return reg, nil
 }
 
 func buildNS(cfg ns.Config, _ BuildOptions) (Extension, error) {

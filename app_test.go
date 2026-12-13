@@ -10,6 +10,7 @@ import (
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/ext"
+	"git.tatikoma.dev/corpix/testharness/ext/jq"
 	"git.tatikoma.dev/corpix/testharness/ext/ns"
 	"git.tatikoma.dev/corpix/testscript"
 )
@@ -120,7 +121,10 @@ func TestStandardToolboxInstallsBuiltins(t *testing.T) {
 	if _, ok := app.Extensions().Get(ns.Name); !ok {
 		t.Fatal("the ns extension is not registered")
 	}
-	if got, want := strings.Join(app.Extensions().Names(), ","), "grpc,ns"; got != want {
+	if _, ok := app.Extensions().Get(jq.Name); !ok {
+		t.Fatal("the jq extension is not registered")
+	}
+	if got, want := strings.Join(app.Extensions().Names(), ","), "grpc,jq,ns"; got != want {
 		t.Errorf("Names = %q; want %q", got, want)
 	}
 }

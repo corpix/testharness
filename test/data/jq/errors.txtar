@@ -1,0 +1,83 @@
+# -e follows jq truthiness: false, null, and no result fail; zero values do not.
+jq -ne 'false, true'
+stdout '^true$'
+
+! jq -ne 'true, false'
+! jq -ne 'null'
+! jq -ne 'empty'
+
+jq -ne '0'
+stdout '^0$'
+
+jq -ne '""'
+stdout '^""$'
+
+jq -ne '[]'
+stdout '^\[\]$'
+
+jq -ne '{}'
+stdout '^\{\}$'
+
+# Without -e, falsy results and empty output succeed.
+jq -n 'false'
+stdout '^false$'
+
+jq -n 'null'
+stdout '^null$'
+
+jq -n 'empty'
+cmp stdout empty
+
+# The final result decides, and output is preserved next to a failure.
+! jq -e '.' null.json
+cmp stdout null-line.txt
+
+! jq -ne 'true, error("boom")'
+cmp stdout true-line.txt
+
+# Malformed input is an operation failure; earlier results remain captured.
+! jq -c '.' good.json broken.json
+cmp stdout good-line.txt
+
+# A malformed slurpfile fails the command.
+! jq -ne --slurpfile bad broken.json '1'
+
+# halt ends the command successfully; halt_error reports on stderr.
+jq -nc '"msg", halt'
+stdout '^"msg"$'
+cmp stderr empty
+
+jq -ne 'false, halt'
+stdout '^false$'
+
+jq -ne '"msg\n" | halt_error(0)'
+cmp stdout empty
+cmp stderr msg.txt
+
+! jq -n '"detail" | halt_error'
+cmp stdout empty
+stderr '^detail$'
+
+! jq -nc '{"code":7} | halt_error(1)'
+stderr '^\{"code":7\}$'
+
+# Captured stderr feeds jq through --stderr.
+exec sh -c 'echo "{\"status\":{\"code\":\"NotFound\"}}" >&2'
+jq --stderr -e '.status.code == "NotFound"'
+stdout '^true$'
+
+-- null.json --
+null
+-- null-line.txt --
+null
+-- true-line.txt --
+true
+-- good.json --
+{"ok":1}
+-- broken.json --
+{"broken"
+-- good-line.txt --
+{"ok":1}
+-- msg.txt --
+msg
+-- empty --

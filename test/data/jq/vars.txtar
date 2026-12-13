@@ -1,0 +1,61 @@
+# Filter files replace the positional filter.
+exec cat peers.json
+jq -e -f validate.jq
+stdout '^true$'
+
+jq -n --from-file=const.jq
+stdout '^7$'
+
+# Variables bind strings, JSON values, file contents, and slurped files.
+env USER_NAME=alice
+jq -ne --arg name $USER_NAME '$name == "alice"'
+stdout '^true$'
+
+jq -ne --argjson count 3 '$count == 3'
+stdout '^true$'
+
+jq -ne --argjson items '[1,2,3]' '$items | length == 3'
+stdout '^true$'
+
+# The comparison is independent of object field ordering.
+jq -ne --slurpfile actual actual.json --slurpfile expected expected.json '$actual == $expected'
+stdout '^true$'
+
+jq -ne --rawfile contents hello.txt '$contents == "hello\n"'
+stdout '^true$'
+
+# The process environment is never exposed.
+jq -ne 'env == {}'
+stdout '^true$'
+
+jq -ne '$ENV == {}'
+stdout '^true$'
+
+# Paths resolve against the current working directory, including after cd.
+mkdir sub
+cp actual.json sub/moved.json
+cd sub
+jq -e '.enabled' moved.json
+stdout '^true$'
+
+jq -e '.enabled' $WORK/actual.json
+stdout '^true$'
+
+-- peers.json --
+{
+    "peers": [
+        {"connected":true},
+        {"connected":true}
+    ]
+}
+-- validate.jq --
+.peers
+| all(.[]; .connected == true)
+-- const.jq --
+3 + 4
+-- actual.json --
+{"enabled":true,"name":"example"}
+-- expected.json --
+{"name":"example","enabled":true}
+-- hello.txt --
+hello

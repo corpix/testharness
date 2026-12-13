@@ -1,0 +1,49 @@
+# Background jq snapshots captured stdout at initiation.
+exec cat first.json
+jq -r '.name' &result
+
+exec cat second.json
+
+wait *result
+stdout '^first$'
+
+# Named and anonymous background commands.
+jq -e '.ready' ready.json &check
+wait *check
+stdout '^true$'
+
+jq -nc '{"a":1}' &
+wait
+stdout '^\{"a":1\}$'
+
+# Independent operations run in parallel and collect in start order.
+jq -nc 'reduce range(200) as $i (0; . + $i)' &sum
+jq -nc '[range(300)] | length' &count
+wait *sum *count
+cmp stdout pair.txt
+
+# A source deleted after initiation does not affect a started command.
+jq -r '.name' first.json &late
+rm first.json
+wait *late
+stdout '^first$'
+
+# A working-directory change after initiation does not either.
+mkdir sub
+cp ready.json sub/only.json
+cd sub
+jq -e '.ready' only.json &fromsub
+rm only.json
+cd ..
+wait *fromsub
+stdout '^true$'
+
+-- first.json --
+{"name":"first"}
+-- second.json --
+{"name":"second"}
+-- ready.json --
+{"ready":true}
+-- pair.txt --
+19900
+300

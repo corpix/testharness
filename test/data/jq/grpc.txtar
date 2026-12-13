@@ -1,0 +1,38 @@
+with grpc connect $TCP do
+    call fixture.Service/Get --data '{"value":"probe"}'
+    jq -e '.ready == true'
+    stdout '^true$'
+
+    call fixture.Service/Reject --expect-code NotFound --show-status
+    jq --stderr -e '.status.code == "NotFound"'
+    stdout '^true$'
+
+    with stream fixture.Service/Watch do
+        send
+        close-send
+        recv
+        jq -e '.value == "created"'
+        stdout '^true$'
+        recv
+        jq -e '.value == "updated"'
+        stdout '^true$'
+        finish
+    end
+
+    jq -nc '{"peers":[{"connected":true},{"connected":true}]}'
+    jq -e -f peers-assert.jq
+    stdout '^true$'
+end
+
+grpc connect $TCP &conn
+grpc call *conn fixture.Service/Get &get
+wait *get
+jq -e '.ready == true'
+stdout '^true$'
+cancel *conn
+wait *conn
+
+-- peers-assert.jq --
+.peers
+| length > 0
+and all(.[]; .connected == true)
