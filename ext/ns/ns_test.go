@@ -47,7 +47,11 @@ func newHarness(t *testing.T, dir string, rec *recorder, enter EnterFunc) *harne
 // ends, so a background statement has something long-running to start.
 func (h *harness) probe(name string, done chan struct{}) {
 	h.commands[name] = testscript.Command(
-		testscript.CmdUsage{Summary: "record the arguments", Args: "text..."}, testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{
+			Summary: "record the arguments",
+			Args:    "text...",
+		},
+		testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
 			h.rec.add(strings.TrimSpace("probe " + strings.Join(inv.Args, " ")))
 			return func(ctx context.Context) (string, string, error) {
 				if done == nil {
@@ -59,19 +63,29 @@ func (h *harness) probe(name string, done chan struct{}) {
 				<-ctx.Done()
 				return "", "", ctx.Err()
 			}, nil
-		}))
+		}),
+	)
 }
 
 func (h *harness) fail(name string, err error) {
 	h.commands[name] = testscript.Command(
-		testscript.CmdUsage{Summary: "fail"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{
+			Summary: "fail",
+		},
+		testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) {
 			return nil, err
-		}})
+		}},
+	)
 }
 
 // execute runs the program, converting a handler panic into an error: the
 // harness is the host for these scripts.
-func (h *harness) execute(engine *testscript.Engine, state *testscript.State, program string, log io.Writer) (err error) {
+func (h *harness) execute(
+	engine *testscript.Engine,
+	state *testscript.State,
+	program string,
+	log io.Writer,
+) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = errors.Errorf("panic: %v\n%s", r, debug.Stack())
@@ -216,7 +230,8 @@ func TestCommandForwardsBackground(t *testing.T) {
 	default:
 		t.Error("the background operation never completed")
 	}
-	if !strings.Contains(log, "[background worker started]") || !strings.Contains(log, "[background worker completed] canceled") {
+	if !strings.Contains(log, "[background worker started]") ||
+		!strings.Contains(log, "[background worker completed] canceled") {
 		t.Errorf("log = %q; want the operation's start and completion", log)
 	}
 }
@@ -294,7 +309,8 @@ func TestCommandOutcomeClassification(t *testing.T) {
 		h := newHarness(t, testDir, s.rec, s.enter)
 		h.fail("boom", testscript.OperationFailed(errors.New("nested boom")))
 		_, err := h.run("ns example boom\n")
-		if err == nil || !strings.Contains(err.Error(), "restore boom") || !strings.Contains(err.Error(), "nested boom") {
+		if err == nil || !strings.Contains(err.Error(), "restore boom") ||
+			!strings.Contains(err.Error(), "nested boom") {
 			t.Fatalf("error = %v; want both the body outcome and the restoration failure", err)
 		}
 	})

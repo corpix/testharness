@@ -28,7 +28,12 @@ func diagnostics(show bool, headers, trailers metadata.MD, result *status.Status
 	for _, detail := range result.Proto().GetDetails() {
 		data, err := marshal.Marshal(detail)
 		if err != nil {
-			data, _ = json.Marshal(map[string]string{"@type": detail.GetTypeUrl(), "value": base64.StdEncoding.EncodeToString(detail.GetValue())})
+			data, _ = json.Marshal(
+				map[string]string{
+					"@type": detail.GetTypeUrl(),
+					"value": base64.StdEncoding.EncodeToString(detail.GetValue()),
+				},
+			)
 		}
 		record.Status.Details = append(record.Status.Details, data)
 	}

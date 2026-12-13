@@ -41,14 +41,19 @@ func TestRegisterCommands(t *testing.T) {
 	app := newApp(t)
 
 	reverse := testscript.Command(
-		testscript.CmdUsage{Summary: "print the reversed text", Args: "text..."}, testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{
+			Summary: "print the reversed text",
+			Args:    "text...",
+		},
+		testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
 			text := []rune(strings.Join(inv.Args, " "))
 			for i, j := 0, len(text)-1; i < j; i, j = i+1, j-1 {
 				text[i], text[j] = text[j], text[i]
 			}
 			out := string(text) + "\n"
 			return func(context.Context) (string, string, error) { return out, "", nil }, nil
-		}})
+		}},
+	)
 	engine, err := app.Engine()
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +112,10 @@ func TestEngineExposesRegistration(t *testing.T) {
 	if again, err := app.Engine(); err != nil || again != engine {
 		t.Errorf("Engine() again = %v, %v; want the same engine", again, err)
 	}
-	cmd := testscript.Command(testscript.CmdUsage{Summary: "noop"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) { return nil, nil }})
+	cmd := testscript.Command(
+		testscript.CmdUsage{Summary: "noop"},
+		testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) { return nil, nil }},
+	)
 	if err := engine.Register("noop", cmd); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +143,12 @@ func TestExtensionsUnregister(t *testing.T) {
 	if app.Extensions().Unregister(ns.Name) {
 		t.Error("Unregister reported true twice")
 	}
-	if _, err := runScript(t, app, "ns x exec true\n"); err == nil || !strings.Contains(err.Error(), "unknown command") {
+	if _, err := runScript(
+		t,
+		app,
+		"ns x exec true\n",
+	); err == nil ||
+		!strings.Contains(err.Error(), "unknown command") {
 		t.Errorf("error = %v; want the unknown ns command", err)
 	}
 }
@@ -147,7 +160,11 @@ func TestExtensionsOverride(t *testing.T) {
 	}
 	// A failing override leaves the toolbox untouched and is an error, not a
 	// panic.
-	if err := app.Extensions().Override("missing", ext.NSOptions(ns.WithDirectory(t.TempDir()))); !errors.Is(err, ext.ErrNotFound) {
+	if err := app.Extensions().
+		Override("missing", ext.NSOptions(ns.WithDirectory(t.TempDir()))); !errors.Is(
+		err,
+		ext.ErrNotFound,
+	) {
 		t.Errorf("Override error = %v; want ErrNotFound", err)
 	}
 }

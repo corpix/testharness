@@ -18,7 +18,7 @@ import (
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness/internal/test"
-	"git.tatikoma.dev/corpix/testharness/test/data/e2e"
+	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
 )
 
 // netns creates a named namespace with ip netns add, under a process-unique

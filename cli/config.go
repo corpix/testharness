@@ -229,7 +229,13 @@ func validateConfigShape(t reflect.Type, path string, depth int) error {
 // configKeys walks one configuration type, collecting the YAML keys its
 // struct level decodes. Nested structs, slices, and maps get their own key
 // namespaces; inline embeds share the enclosing struct's.
-func configKeys(t reflect.Type, keys map[string]string, path string, depth int, enclosingDefault bool) (map[string]string, error) {
+func configKeys(
+	t reflect.Type,
+	keys map[string]string,
+	path string,
+	depth int,
+	enclosingDefault bool,
+) (map[string]string, error) {
 	// The bound holds at the top of every step, so a cycle through slices,
 	// maps, or struct fields terminates, not only one through pointers.
 	if depth > 16 {
@@ -257,7 +263,10 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int, 
 				at = path + "." + at
 			}
 			if hasOption(opts, "omitempty") {
-				return nil, errors.Errorf("configuration field %s must not use omitempty: zero values have to round-trip", at)
+				return nil, errors.Errorf(
+					"configuration field %s must not use omitempty: zero values have to round-trip",
+					at,
+				)
 			}
 			for _, opt := range opts {
 				if opt != "flow" && opt != "inline" {
@@ -276,12 +285,18 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int, 
 			}
 			if field.Anonymous {
 				if name != "" {
-					return nil, errors.Errorf("configuration field %s: embedded structs are inlined and cannot carry a YAML name", at)
+					return nil, errors.Errorf(
+						"configuration field %s: embedded structs are inlined and cannot carry a YAML name",
+						at,
+					)
 				}
 				if !hasOption(opts, "inline") {
 					// Without the explicit option the decoder keys the embed
 					// by its type name while the schema flattens it.
-					return nil, errors.Errorf("configuration field %s: embedded structs need an explicit yaml:\",inline\" tag", at)
+					return nil, errors.Errorf(
+						"configuration field %s: embedded structs need an explicit yaml:\",inline\" tag",
+						at,
+					)
 				}
 				if field.Type.Kind() != reflect.Struct {
 					return nil, errors.Errorf("configuration field %s: inline requires an embedded struct", at)
@@ -292,7 +307,10 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int, 
 					return nil, errors.Errorf("configuration field %s: embedded sections must be exported types", at)
 				}
 				if _, present := field.Tag.Lookup("default"); present {
-					return nil, errors.Errorf("configuration field %s: declare defaults on the fields of the inline section", at)
+					return nil, errors.Errorf(
+						"configuration field %s: declare defaults on the fields of the inline section",
+						at,
+					)
 				}
 				if _, err := configKeys(field.Type, keys, path, depth+1, enclosingDefault); err != nil {
 					return nil, err
@@ -315,7 +333,13 @@ func configKeys(t reflect.Type, keys map[string]string, path string, depth int, 
 				// explicit zero in the literal with the descendant's tag.
 				return nil, errors.Errorf("configuration field %s: an enclosing field already declares a default", at)
 			}
-			if _, err := configKeys(field.Type, map[string]string{}, at, depth+1, enclosingDefault || hasDefault); err != nil {
+			if _, err := configKeys(
+				field.Type,
+				map[string]string{},
+				at,
+				depth+1,
+				enclosingDefault || hasDefault,
+			); err != nil {
 				return nil, err
 			}
 			if err := validateDefaultTag(field); err != nil {

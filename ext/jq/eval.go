@@ -97,7 +97,9 @@ func (x *execution) run(ctx context.Context) (string, string, error) {
 	}
 	switch {
 	case halted && haltCode != 0:
-		return out.String(), errOut.String(), testscript.OperationFailed(errors.Errorf("jq: halt with exit code %d", haltCode))
+		return out.String(), errOut.String(), testscript.OperationFailed(
+			errors.Errorf("jq: halt with exit code %d", haltCode),
+		)
 	case halted:
 	case x.exitStatus && !emitted:
 		return out.String(), errOut.String(), testscript.Assertion(errors.New("no result to assert"))

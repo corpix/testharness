@@ -44,21 +44,27 @@ func testNamespaceNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.Register("rotate", testscript.Command(testscript.CmdUsage{}, testscript.Handlers{Foreground: testscript.Inline(func(inv *testscript.Invocation) error {
-		seen, err := os.Readlink("/proc/thread-self/ns/net")
-		if err != nil {
-			return err
-		}
-		if seen != origin {
-			return fmt.Errorf("namespace restored to %s, expected %s", seen, origin)
-		}
-		// The named connection only has its captured handle from here on.
-		if err := os.Remove(entry); err != nil {
-			return err
-		}
-		servers.Rotate(t)
-		return nil
-	})})); err != nil {
+	if err := engine.Register(
+		"rotate",
+		testscript.Command(
+			testscript.CmdUsage{},
+			testscript.Handlers{Foreground: testscript.Inline(func(inv *testscript.Invocation) error {
+				seen, err := os.Readlink("/proc/thread-self/ns/net")
+				if err != nil {
+					return err
+				}
+				if seen != origin {
+					return fmt.Errorf("namespace restored to %s, expected %s", seen, origin)
+				}
+				// The named connection only has its captured handle from here on.
+				if err := os.Remove(entry); err != nil {
+					return err
+				}
+				servers.Rotate(t)
+				return nil
+			})},
+		),
+	); err != nil {
 		t.Fatal(err)
 	}
 	archive := txtar.Parse([]byte(`

@@ -51,12 +51,24 @@ func TestConsoleModes(t *testing.T) {
 				"> ! exec false\n[expected failure] exit status 1\n> ? exec false\n[tolerated failure] exit status 1\nPASS expect.txtar (<time>)\n", false},
 		} {
 			stdout, stderr, err := inProcess(t, append([]string{"run"}, tt.args...)...)
-			out := regexp.MustCompile(`\((?:\d+m)?\d+(?:\.\d+)?(?:ms|s)\)`).ReplaceAllString(stdout.String(), "(<time>)")
+			out := regexp.MustCompile(`\((?:\d+m)?\d+(?:\.\d+)?(?:ms|s)\)`).
+				ReplaceAllString(stdout.String(), "(<time>)")
 			if (err != nil) != tt.fail || out != tt.out {
-				t.Errorf("%q %v: stdout=%q stderr=%q error=%v; want stdout=%q", header, tt.args, stdout, stderr, err, tt.out)
+				t.Errorf(
+					"%q %v: stdout=%q stderr=%q error=%v; want stdout=%q",
+					header,
+					tt.args,
+					stdout,
+					stderr,
+					err,
+					tt.out,
+				)
 			}
 			if tt.fail {
-				if !strings.HasPrefix(stderr.String(), header+"> echo ok\n[stdout]\nok\n> stdout '^bad$'\nFAIL fail.txtar") ||
+				if !strings.HasPrefix(
+					stderr.String(),
+					header+"> echo ok\n[stdout]\nok\n> stdout '^bad$'\nFAIL fail.txtar",
+				) ||
 					!strings.Contains(stderr.String(), "no match") {
 					t.Errorf("failing section and summary missing: %q", stderr)
 				}
@@ -101,10 +113,16 @@ func TestVerboseStreamsBeforeCommandReturns(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return engine.Register("hold", testscript.Command(testharness.CmdUsage{}, testscript.Handlers{Foreground: func(*testharness.Invocation) (testharness.Task, error) {
-				<-release
-				return nil, nil
-			}}))
+			return engine.Register(
+				"hold",
+				testscript.Command(
+					testharness.CmdUsage{},
+					testscript.Handlers{Foreground: func(*testharness.Invocation) (testharness.Task, error) {
+						<-release
+						return nil, nil
+					}},
+				),
+			)
 		},
 	})
 	script := filepath.Join(t.TempDir(), "script.txtar")
@@ -144,18 +162,30 @@ func TestPresentationKeepsCapturedBytes(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if err := engine.Register("raw", testscript.Command(testharness.CmdUsage{}, testscript.Handlers{Foreground: func(*testharness.Invocation) (testharness.Task, error) {
-				return func(context.Context) (string, string, error) { return data, "kept separately", nil }, nil
-			}})); err != nil {
+			if err := engine.Register(
+				"raw",
+				testscript.Command(
+					testharness.CmdUsage{},
+					testscript.Handlers{Foreground: func(*testharness.Invocation) (testharness.Task, error) {
+						return func(context.Context) (string, string, error) { return data, "kept separately", nil }, nil
+					}},
+				),
+			); err != nil {
 				return err
 			}
-			return engine.Register("checkcapture", testscript.Command(testharness.CmdUsage{}, testscript.Handlers{Foreground: func(inv *testharness.Invocation) (testharness.Task, error) {
-				res := inv.Invoke(testharness.Call{Name: "raw", CaptureOutput: true})
-				if res.Err != nil || res.Stdout != data || res.Stderr != "kept separately" {
-					return nil, errors.Errorf("unexpected capture: %+v", res)
-				}
-				return nil, nil
-			}}))
+			return engine.Register(
+				"checkcapture",
+				testscript.Command(
+					testharness.CmdUsage{},
+					testscript.Handlers{Foreground: func(inv *testharness.Invocation) (testharness.Task, error) {
+						res := inv.Invoke(testharness.Call{Name: "raw", CaptureOutput: true})
+						if res.Err != nil || res.Stdout != data || res.Stderr != "kept separately" {
+							return nil, errors.Errorf("unexpected capture: %+v", res)
+						}
+						return nil, nil
+					}},
+				),
+			)
 		},
 	})
 	for _, args := range [][]string{{"run", "-v", "capture.txtar"}, {"run", "-q", "capture.txtar"}} {
@@ -184,12 +214,18 @@ func TestQuietShowsTeardownFailure(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return engine.Register("broken", testscript.Command(testharness.CmdUsage{}, testscript.Both(func(*testharness.Invocation) (testharness.Task, error) {
-				return func(ctx context.Context) (string, string, error) {
-					<-ctx.Done()
-					return "", "join detail", testscript.OperationFailed(errors.New("join failed"))
-				}, nil
-			})))
+			return engine.Register(
+				"broken",
+				testscript.Command(
+					testharness.CmdUsage{},
+					testscript.Both(func(*testharness.Invocation) (testharness.Task, error) {
+						return func(ctx context.Context) (string, string, error) {
+							<-ctx.Done()
+							return "", "join detail", testscript.OperationFailed(errors.New("join failed"))
+						}, nil
+					}),
+				),
+			)
 		},
 	})
 	err := app.Run(t.Context(), []string{"run", "-q", path})
@@ -216,14 +252,20 @@ func TestIncompleteShutdownKeepsWorkdir(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return engine.Register("stuck", testscript.Command(testharness.CmdUsage{}, testscript.Both(func(inv *testscript.Invocation) (testharness.Task, error) {
-				workdir = inv.State.Getwd()
-				inv.State.ShutdownTimeout = 20 * time.Millisecond
-				return func(context.Context) (string, string, error) {
-					<-release
-					return "", "", nil
-				}, nil
-			})))
+			return engine.Register(
+				"stuck",
+				testscript.Command(
+					testharness.CmdUsage{},
+					testscript.Both(func(inv *testscript.Invocation) (testharness.Task, error) {
+						workdir = inv.State.Getwd()
+						inv.State.ShutdownTimeout = 20 * time.Millisecond
+						return func(context.Context) (string, string, error) {
+							<-release
+							return "", "", nil
+						}, nil
+					}),
+				),
+			)
 		},
 	})
 	err := app.Run(t.Context(), []string{"run", path})
@@ -309,7 +351,11 @@ func TestRunUsageErrors(t *testing.T) {
 
 func TestRunExecutesScript(t *testing.T) {
 	fixture := filepath.Join(t.TempDir(), "hello.txtar")
-	if err := os.WriteFile(fixture, []byte("# hello\n\necho 'hello, world'\nstdout '^hello, world$'\n"), 0o666); err != nil {
+	if err := os.WriteFile(
+		fixture,
+		[]byte("# hello\n\necho 'hello, world'\nstdout '^hello, world$'\n"),
+		0o666,
+	); err != nil {
 		t.Fatal(err)
 	}
 	stdout, _, err := inProcess(t, "run", "-C", t.TempDir(), fixture)

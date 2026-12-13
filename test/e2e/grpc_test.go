@@ -46,7 +46,15 @@ func TestGRPCTransport(t *testing.T) {
 
 // runScriptFixture runs one embedded script against the packaged CLI with a
 // generated configuration file and environment.
-func runScriptFixture(t *testing.T, fixtures fs.FS, name string, cfg client.Config, configDir string, files []txtar.File, env []string) {
+func runScriptFixture(
+	t *testing.T,
+	fixtures fs.FS,
+	name string,
+	cfg client.Config,
+	configDir string,
+	files []txtar.File,
+	env []string,
+) {
 	t.Helper()
 	data, err := fs.ReadFile(fixtures, name)
 	if err != nil {
@@ -138,7 +146,14 @@ func TestGRPCNamespaceReconnect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, harness, "run", script)
-	cmd.Env = append(os.Environ(), "NS="+name, "ABSTRACT="+servers.Abstract, "TARGET="+servers.Target, "ORIGIN="+origin, "GATE="+gate)
+	cmd.Env = append(
+		os.Environ(),
+		"NS="+name,
+		"ABSTRACT="+servers.Abstract,
+		"TARGET="+servers.Target,
+		"ORIGIN="+origin,
+		"GATE="+gate,
+	)
 	type completion struct {
 		output []byte
 		err    error

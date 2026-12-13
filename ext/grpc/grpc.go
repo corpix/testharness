@@ -109,10 +109,18 @@ func (e *Extension) connectionCommands(bound *connection) commands {
 		prefix = "*CONN "
 	}
 	return commands{
-		"call":     command("invoke a unary RPC", prefix+"METHOD [OPTIONS]", testscript.Both(e.call(bound))),
-		"stream":   command("open a streaming RPC", prefix+"METHOD [OPTIONS]", testscript.Both(e.openStream(bound))),
-		"list":     command("list services or methods", prefix+"[SERVICE]", testscript.Handlers{Foreground: e.introspect(bound, false)}),
-		"describe": command("print a protobuf descriptor", prefix+"SYMBOL", testscript.Handlers{Foreground: e.introspect(bound, true)}),
+		"call":   command("invoke a unary RPC", prefix+"METHOD [OPTIONS]", testscript.Both(e.call(bound))),
+		"stream": command("open a streaming RPC", prefix+"METHOD [OPTIONS]", testscript.Both(e.openStream(bound))),
+		"list": command(
+			"list services or methods",
+			prefix+"[SERVICE]",
+			testscript.Handlers{Foreground: e.introspect(bound, false)},
+		),
+		"describe": command(
+			"print a protobuf descriptor",
+			prefix+"SYMBOL",
+			testscript.Handlers{Foreground: e.introspect(bound, true)},
+		),
 	}
 }
 
@@ -452,7 +460,10 @@ func (e *Extension) loadDescriptors(ctx context.Context, options settings) (*des
 	if err != nil {
 		return nil, err
 	}
-	compiler := protocompile.Compiler{Resolver: wellknownimports.WithStandardImports(source), SourceInfoMode: protocompile.SourceInfoStandard}
+	compiler := protocompile.Compiler{
+		Resolver:       wellknownimports.WithStandardImports(source),
+		SourceInfoMode: protocompile.SourceInfoStandard,
+	}
 	compiled, err := compiler.Compile(ctx, roots...)
 	if err != nil {
 		return nil, err
@@ -466,16 +477,22 @@ func (e *Extension) loadDescriptors(ctx context.Context, options settings) (*des
 	}
 	local := protoresolve.ResolverFromPool(&files)
 	all := protoresolve.Combine(local, protoresolve.ResolverFromPool(protoregistry.GlobalFiles))
-	return &descriptors{files: local, types: all.AsTypeResolver(), close: func() {}, reset: func() {}, services: func() ([]protoreflect.FullName, error) {
-		var services []protoreflect.FullName
-		files.RangeFiles(func(file protoreflect.FileDescriptor) bool {
-			for i := 0; i < file.Services().Len(); i++ {
-				services = append(services, file.Services().Get(i).FullName())
-			}
-			return true
-		})
-		return services, nil
-	}}, nil
+	return &descriptors{
+		files: local,
+		types: all.AsTypeResolver(),
+		close: func() {},
+		reset: func() {},
+		services: func() ([]protoreflect.FullName, error) {
+			var services []protoreflect.FullName
+			files.RangeFiles(func(file protoreflect.FileDescriptor) bool {
+				for i := 0; i < file.Services().Len(); i++ {
+					services = append(services, file.Services().Get(i).FullName())
+				}
+				return true
+			})
+			return services, nil
+		},
+	}, nil
 }
 
 func (e *Extension) credentials(options settings) (credentials.TransportCredentials, error) {

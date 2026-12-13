@@ -69,11 +69,19 @@ func RPCFixtures(t testing.TB) (cfg client.Config, dir string, env []string) {
 	cfg = client.Config{
 		Defaults: client.Options{Timeout: &timeout, Headers: &headers},
 		Endpoints: map[string]client.Endpoint{
-			address:   {Options: plain},
-			"main":    {Target: &address, Options: plain},
-			"alpha":   {Target: &alpha, Options: plain},
-			"local":   {Target: &address, Options: client.Options{Plaintext: &plaintext, Protoset: &descriptorSet}},
-			"limited": {Target: &address, Options: client.Options{Plaintext: &plaintext, Protoset: &descriptorSet, MaxSend: &send, MaxRecv: &recv}},
+			address: {Options: plain},
+			"main":  {Target: &address, Options: plain},
+			"alpha": {Target: &alpha, Options: plain},
+			"local": {Target: &address, Options: client.Options{Plaintext: &plaintext, Protoset: &descriptorSet}},
+			"limited": {
+				Target: &address,
+				Options: client.Options{
+					Plaintext: &plaintext,
+					Protoset:  &descriptorSet,
+					MaxSend:   &send,
+					MaxRecv:   &recv,
+				},
+			},
 		},
 	}
 	return cfg, dir, []string{"TCP=" + address, "TOKEN=local-token"}
@@ -89,7 +97,11 @@ func TransportFixtures(t testing.TB) ([]txtar.File, []string) {
 	ca, key, caPEM := makeCA(t)
 	serverTLS, _, _ := makeLeaf(t, ca, key, false)
 	_, clientPEM, clientKey := makeLeaf(t, ca, key, true)
-	_, tlsAddress := TCP(t, false, grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{serverTLS}})))
+	_, tlsAddress := TCP(
+		t,
+		false,
+		grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{serverTLS}})),
+	)
 	pool := x509.NewCertPool()
 	pool.AddCert(ca)
 	_, mutualAddress := TCP(t, false, grpc.Creds(credentials.NewTLS(&tls.Config{
@@ -100,11 +112,19 @@ func TransportFixtures(t testing.TB) ([]txtar.File, []string) {
 	server.Serve(t, listen(t, "unix", unixPath))
 	var abstract string
 	if runtime.GOOS == "linux" {
-		listener := listen(t, "unix", "@"+strings.ReplaceAll(t.Name(), "/", "-")+"-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+		listener := listen(
+			t,
+			"unix",
+			"@"+strings.ReplaceAll(t.Name(), "/", "-")+"-"+strconv.FormatInt(time.Now().UnixNano(), 10),
+		)
 		server.Serve(t, listener)
 		abstract = "unix-abstract:" + strings.TrimPrefix(listener.Addr().String(), "@")
 	}
-	files := []txtar.File{{Name: "ca.pem", Data: caPEM}, {Name: "client.pem", Data: clientPEM}, {Name: "client.key", Data: clientKey}}
+	files := []txtar.File{
+		{Name: "ca.pem", Data: caPEM},
+		{Name: "client.pem", Data: clientPEM},
+		{Name: "client.key", Data: clientKey},
+	}
 	env := []string{"UNIX=unix://" + unixPath, "ABSTRACT=" + abstract, "TLS=" + tlsAddress, "MTLS=" + mutualAddress}
 	return files, env
 }
@@ -130,15 +150,24 @@ func makeCA(t testing.TB) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
 	return ca, key, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
-func makeLeaf(t testing.TB, ca *x509.Certificate, signer *ecdsa.PrivateKey, isClient bool) (tls.Certificate, []byte, []byte) {
+func makeLeaf(
+	t testing.TB,
+	ca *x509.Certificate,
+	signer *ecdsa.PrivateKey,
+	isClient bool,
+) (tls.Certificate, []byte, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, DNSNames: []string{"fixture.local"},
+		SerialNumber: big.NewInt(2),
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{"fixture.local"},
 	}
 	if isClient {
 		template.SerialNumber = big.NewInt(3)

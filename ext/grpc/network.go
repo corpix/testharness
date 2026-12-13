@@ -69,7 +69,10 @@ func (n *namespaceNetwork) validateTarget(target string, builders []resolver.Bui
 		switch parsed.Scheme {
 		case "dns", "passthrough", "unix", "unix-abstract":
 		default:
-			configured := slices.ContainsFunc(builders, func(b resolver.Builder) bool { return b.Scheme() == parsed.Scheme })
+			configured := slices.ContainsFunc(
+				builders,
+				func(b resolver.Builder) bool { return b.Scheme() == parsed.Scheme },
+			)
 			if !configured && (resolver.Get(parsed.Scheme) != nil || strings.Contains(target, "://")) {
 				return errors.Errorf("resolver %q requires an explicitly namespace-aware builder", parsed.Scheme)
 			}
@@ -198,7 +201,11 @@ type namespaceDNS struct{ network *namespaceNetwork }
 
 func (namespaceDNS) Scheme() string { return "dns" }
 
-func (b namespaceDNS) Build(target resolver.Target, cc resolver.ClientConn, _ resolver.BuildOptions) (resolver.Resolver, error) {
+func (b namespaceDNS) Build(
+	target resolver.Target,
+	cc resolver.ClientConn,
+	_ resolver.BuildOptions,
+) (resolver.Resolver, error) {
 	host, port, err := splitEndpoint(target.Endpoint(), "443")
 	if err != nil {
 		return nil, err

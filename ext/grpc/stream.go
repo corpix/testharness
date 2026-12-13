@@ -54,10 +54,26 @@ func streamCommands(bound *stream) commands {
 		prefix = "*STREAM "
 	}
 	return commands{
-		"send":       command("send one protobuf message", prefix+"[OPTIONS]", testscript.Both(streamHandler(bound, sendMessage))),
-		"recv":       command("receive one protobuf message", prefix, testscript.Both(streamHandler(bound, receiveMessage))),
-		"close-send": command("half-close a gRPC stream", prefix, testscript.Handlers{Foreground: streamHandler(bound, closeSending)}),
-		"finish":     command("verify a gRPC stream's terminal status", prefix+"[OPTIONS]", testscript.Handlers{Foreground: streamHandler(bound, finishStream)}),
+		"send": command(
+			"send one protobuf message",
+			prefix+"[OPTIONS]",
+			testscript.Both(streamHandler(bound, sendMessage)),
+		),
+		"recv": command(
+			"receive one protobuf message",
+			prefix,
+			testscript.Both(streamHandler(bound, receiveMessage)),
+		),
+		"close-send": command(
+			"half-close a gRPC stream",
+			prefix,
+			testscript.Handlers{Foreground: streamHandler(bound, closeSending)},
+		),
+		"finish": command(
+			"verify a gRPC stream's terminal status",
+			prefix+"[OPTIONS]",
+			testscript.Handlers{Foreground: streamHandler(bound, finishStream)},
+		),
 	}
 }
 
@@ -135,7 +151,9 @@ func (s *stream) claim(action streamAction) (func(), error) {
 	case *busy:
 		return nil, testscript.OperationFailed(errors.New("stream direction already in use"))
 	case action == finishStream && (s.writing || !s.halfClosed && s.terminal == nil):
-		return nil, testscript.OperationFailed(errors.New("finish requires a half-closed sending side or an observed terminal result"))
+		return nil, testscript.OperationFailed(
+			errors.New("finish requires a half-closed sending side or an observed terminal result"),
+		)
 	case action == sendMessage && (s.halfClosed || s.terminal != nil):
 		return nil, testscript.OperationFailed(errors.New("stream sending side is closed"))
 	}
@@ -166,7 +184,9 @@ func (s *stream) send(payload []byte) error {
 		s.mu.Unlock()
 	}
 	if err == io.EOF && s.ctx.Err() == nil {
-		return testscript.OperationFailed(errors.New("stream stopped accepting sends; receive to observe terminal status"))
+		return testscript.OperationFailed(
+			errors.New("stream stopped accepting sends; receive to observe terminal status"),
+		)
 	}
 	return operationError(s.ctx, "send stream message", err)
 }
@@ -233,7 +253,9 @@ func (s *stream) recv() (string, error) {
 	if terminal.err != nil {
 		return "", terminal.err
 	}
-	return "", testscript.Assertion(errors.Errorf("no response message; stream reached status %s", terminal.status.Code()))
+	return "", testscript.Assertion(
+		errors.Errorf("no response message; stream reached status %s", terminal.status.Code()),
+	)
 }
 
 func (s *stream) finish(flags flags) (string, error) {

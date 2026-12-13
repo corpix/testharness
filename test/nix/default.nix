@@ -26,7 +26,7 @@ let
   # set is defined once. The Go test binary embeds the VM fixtures.
   e2eSuite = buildGoModule {
     pname = "testharness-e2e";
-    version = testharness.version;
+    inherit (testharness) version;
     src = e2eSrc;
     vendorHash = null;
     buildTestBinaries = true;

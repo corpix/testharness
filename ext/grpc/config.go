@@ -17,29 +17,29 @@ import (
 
 // Config contains the defaults and exact endpoint keys available to scripts.
 type Config struct {
-	Defaults  Options             `yaml:"defaults" default:"{\"timeout\":\"0s\"}"`
-	Endpoints map[string]Endpoint `yaml:"endpoints" description:"Options by exact endpoint key."`
+	Defaults  Options             `yaml:"defaults"  default:"{\"timeout\":\"0s\"}"`
+	Endpoints map[string]Endpoint `yaml:"endpoints"                                description:"Options by exact endpoint key."`
 }
 
 // Endpoint optionally substitutes a target for its key.
 type Endpoint struct {
-	Target  *string `yaml:"target" minLength:"1" description:"Native gRPC target; the endpoint key is used when omitted."`
-	Options `yaml:",inline"`
+	Target  *string `yaml:"target"  minLength:"1" description:"Native gRPC target; the endpoint key is used when omitted."`
+	Options `        yaml:",inline"`
 }
 
 // Options is one layer. Nil fields inherit the corresponding option.
 type Options struct {
-	Timeout        *string              `yaml:"timeout" description:"RPC deadline as a Go duration; zero adds no deadline."`
-	ConnectTimeout *string              `yaml:"connect-timeout" description:"Initial readiness timeout as a Go duration; zero creates a lazy channel."`
-	MaxRecv        *int32               `yaml:"max-recv-message-size" minimum:"0" maximum:"2147483647" description:"Maximum response size in bytes; zero restores the native default."`
-	MaxSend        *int32               `yaml:"max-send-message-size" minimum:"0" maximum:"2147483647" description:"Maximum request size in bytes; zero restores the native default."`
+	Timeout        *string              `yaml:"timeout"               description:"RPC deadline as a Go duration; zero adds no deadline."`
+	ConnectTimeout *string              `yaml:"connect-timeout"       description:"Initial readiness timeout as a Go duration; zero creates a lazy channel."`
+	MaxRecv        *int32               `yaml:"max-recv-message-size" description:"Maximum response size in bytes; zero restores the native default."                                minimum:"0" maximum:"2147483647"`
+	MaxSend        *int32               `yaml:"max-send-message-size" description:"Maximum request size in bytes; zero restores the native default."                                 minimum:"0" maximum:"2147483647"`
 	Plaintext      *bool                `yaml:"plaintext"`
 	Insecure       *bool                `yaml:"insecure"`
 	CAcert         *string              `yaml:"cacert"`
 	Cert           *string              `yaml:"cert"`
 	Key            *string              `yaml:"key"`
 	Authority      *string              `yaml:"authority"`
-	Headers        *map[string][]string `yaml:"headers" description:"Outgoing metadata values by key. Empty map clears all headers. Empty value list deletes its key."`
+	Headers        *map[string][]string `yaml:"headers"               description:"Outgoing metadata values by key. Empty map clears all headers. Empty value list deletes its key."`
 	WaitForReady   *bool                `yaml:"wait-for-ready"`
 	Reflection     *bool                `yaml:"reflection"`
 	Protoset       *string              `yaml:"protoset"`
@@ -76,7 +76,10 @@ func (c Config) Validate() error {
 	for _, name := range slices.Sorted(maps.Keys(c.Endpoints)) {
 		endpoint := c.Endpoints[name]
 		if !config.IsNonEmptyASCII(name) || endpoint.Target != nil && !config.IsNonEmptyASCII(*endpoint.Target) {
-			return errors.Errorf("grpc.endpoints[%q]: endpoint and target must be nonempty and contain no control characters", name)
+			return errors.Errorf(
+				"grpc.endpoints[%q]: endpoint and target must be nonempty and contain no control characters",
+				name,
+			)
 		}
 		effective := defaults
 		err = effective.apply(endpoint.Options, ".")

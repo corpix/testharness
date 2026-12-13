@@ -63,8 +63,17 @@ func New(t testing.TB, alphaOnly bool, opts ...grpc.ServerOption) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{GRPC: grpc.NewServer(opts...), File: files[0], Started: make(chan struct{}, 10), Stopped: make(chan struct{}, 10)}
-	desc := &grpc.ServiceDesc{ServiceName: "fixture.Service", HandlerType: (*interface{})(nil), Metadata: "fixture.proto"}
+	s := &Server{
+		GRPC:    grpc.NewServer(opts...),
+		File:    files[0],
+		Started: make(chan struct{}, 10),
+		Stopped: make(chan struct{}, 10),
+	}
+	desc := &grpc.ServiceDesc{
+		ServiceName: "fixture.Service",
+		HandlerType: (*interface{})(nil),
+		Metadata:    "fixture.proto",
+	}
 	for i := 0; i < s.File.Services().Get(0).Methods().Len(); i++ {
 		method := s.File.Services().Get(0).Methods().Get(i)
 		name := string(method.Name())
@@ -76,19 +85,30 @@ func New(t testing.TB, alphaOnly bool, opts ...grpc.ServerOption) *Server {
 				},
 			})
 		} else {
-			desc.Methods = append(desc.Methods, grpc.MethodDesc{MethodName: name, Handler: func(_ any, ctx context.Context, decode func(any) error, intercept grpc.UnaryServerInterceptor) (any, error) {
-				request := s.message()
-				if err := decode(request); err != nil {
-					return nil, err
-				}
-				handle := func(ctx context.Context, request any) (any, error) {
-					return s.unary(name, ctx, request.(*dynamicpb.Message))
-				}
-				if intercept == nil {
-					return handle(ctx, request)
-				}
-				return intercept(ctx, request, &grpc.UnaryServerInfo{Server: s, FullMethod: "/fixture.Service/" + name}, handle)
-			}})
+			desc.Methods = append(
+				desc.Methods,
+				grpc.MethodDesc{
+					MethodName: name,
+					Handler: func(_ any, ctx context.Context, decode func(any) error, intercept grpc.UnaryServerInterceptor) (any, error) {
+						request := s.message()
+						if err := decode(request); err != nil {
+							return nil, err
+						}
+						handle := func(ctx context.Context, request any) (any, error) {
+							return s.unary(name, ctx, request.(*dynamicpb.Message))
+						}
+						if intercept == nil {
+							return handle(ctx, request)
+						}
+						return intercept(
+							ctx,
+							request,
+							&grpc.UnaryServerInfo{Server: s, FullMethod: "/fixture.Service/" + name},
+							handle,
+						)
+					},
+				},
+			)
 		}
 	}
 	s.GRPC.RegisterService(desc, s)

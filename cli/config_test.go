@@ -222,7 +222,7 @@ func TestMalformedConfigDefaults(t *testing.T) {
 func checkMalformedDefault[T any](t *testing.T) {
 	t.Helper()
 	type distribution struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `  yaml:",inline"`
 		Probe              T `yaml:"probe"`
 	}
 	var out bytes.Buffer
@@ -256,13 +256,14 @@ func TestAggregateDefaultCannotOverlapFieldDefaults(t *testing.T) {
 		Value int8 `yaml:"value" default:"3"`
 	}
 	type distribution struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `          yaml:",inline"`
 		Sections           []Section `yaml:"sections" default:"[{\"value\":0}]"`
 	}
 	app := cli.New(cli.Options[distribution]{})
 	for _, command := range []string{"defaults", "schema"} {
 		err := app.Run(t.Context(), []string{"config", command})
-		if err == nil || !strings.Contains(err.Error(), "Sections[].Value: an enclosing field already declares a default") {
+		if err == nil ||
+			!strings.Contains(err.Error(), "Sections[].Value: an enclosing field already declares a default") {
 			t.Errorf("config %s = %v; want overlapping default diagnostic", command, err)
 		}
 	}
@@ -280,7 +281,11 @@ func TestValidationChecksDefaultsBeforeOverride(t *testing.T) {
 		},
 	})
 	for _, args := range [][]string{{"-c", path, "config", "validate"}, {"config", "schema"}} {
-		if err := app.Run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "configuration defaults: limit must be zero") {
+		if err := app.Run(
+			t.Context(),
+			args,
+		); err == nil ||
+			!strings.Contains(err.Error(), "configuration defaults: limit must be zero") {
 			t.Errorf("%v: error = %v; want invalid defaults", args, err)
 		}
 	}
@@ -303,19 +308,19 @@ func shapeProbe[C interface{ StandardConfig() testharness.Config }](t *testing.T
 
 func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 	type untagged struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `       yaml:",inline"`
 		Notes              string
 	}
 	type omitted struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `       yaml:",inline"`
 		Value              string `yaml:"value,omitempty"`
 	}
 	type omittedFlow struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `       yaml:",inline"`
 		Value              string `yaml:"value,omitempty,flow"`
 	}
 	type inlined struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `         yaml:",inline"`
 		Items              []string `yaml:"items,inline"`
 	}
 	type inner struct {
@@ -343,24 +348,24 @@ func TestConfigShapeIsEnforcedUpFront(t *testing.T) {
 		} `yaml:"ns"`
 	}
 	type dashFlow struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `       yaml:",inline"`
 		One                string `yaml:"-,flow"`
 		Two                string `yaml:"-,flow"`
 	}
 	type unknownOption struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `       yaml:",inline"`
 		Value              string `yaml:"value,bogus"`
 	}
 	type emptyOption struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `       yaml:",inline"`
 		Value              string `yaml:"value,"`
 	}
 	type recursive struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `           yaml:",inline"`
 		Bad                *recursive `yaml:"bad"`
 	}
 	type cycle struct {
-		testharness.Config `yaml:",inline"`
+		testharness.Config `        yaml:",inline"`
 		Kids               []cycle `yaml:"kids"`
 	}
 	for _, tt := range []struct {
@@ -408,8 +413,8 @@ func TestConfigShapeRejectsNonStructTypes(t *testing.T) {
 // EmbeddedSection is an exported section for shape and round-trip tests.
 type EmbeddedSection struct {
 	Secret string  `yaml:"secret" default:"hush"`
-	Scale  float32 `yaml:"scale" default:"1"`
-	Ratio  float64 `yaml:"ratio" default:"0.5"`
+	Scale  float32 `yaml:"scale"  default:"1"`
+	Ratio  float64 `yaml:"ratio"  default:"0.5"`
 	Hook   func()  `yaml:"-"`
 }
 
@@ -447,19 +452,19 @@ func shapeProbeHooked(t *testing.T, kind string) error {
 		return shapeProbe[distribution](t)
 	case "textValue":
 		type distribution struct {
-			testharness.Config `yaml:",inline"`
+			testharness.Config `          yaml:",inline"`
 			Custom             textValue `yaml:"custom"`
 		}
 		return shapeProbe[distribution](t)
 	default:
 		type distribution struct {
-			testharness.Config `yaml:",inline"`
+			testharness.Config `          yaml:",inline"`
 			Custom             yamlValue `yaml:"custom"`
 		}
 		return shapeProbe[distribution](t)
 	case "map key duration":
 		type distribution struct {
-			testharness.Config `yaml:",inline"`
+			testharness.Config `                     yaml:",inline"`
 			Labels             map[hookedKey]string `yaml:"labels"`
 		}
 		return shapeProbe[distribution](t)

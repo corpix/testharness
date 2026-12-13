@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"git.tatikoma.dev/corpix/testharness/internal/test"
-	"git.tatikoma.dev/corpix/testharness/test/data/e2e"
+	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
 )
 
 func TestCLISmoke(t *testing.T) {

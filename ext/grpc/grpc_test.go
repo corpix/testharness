@@ -54,7 +54,10 @@ func execute(t *testing.T, app *testharness.App, archive *txtar.Archive, env ...
 	var log bytes.Buffer
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	_, err := app.RunScript(ctx, &testharness.Run{Script: archive, Workdir: t.TempDir(), Environ: append(os.Environ(), env...), Log: &log})
+	_, err := app.RunScript(
+		ctx,
+		&testharness.Run{Script: archive, Workdir: t.TempDir(), Environ: append(os.Environ(), env...), Log: &log},
+	)
 	return log.String(), err
 }
 
@@ -105,7 +108,8 @@ func TestStreamCancellationAndTerminalRetention(t *testing.T) {
 		}
 		return stream, err
 	}
-	if err := app.Extensions().Override(client.Name, ext.GRPCOptions(client.WithDialOptions(grpc.WithStreamInterceptor(interceptor)))); err != nil {
+	if err := app.Extensions().
+		Override(client.Name, ext.GRPCOptions(client.WithDialOptions(grpc.WithStreamInterceptor(interceptor)))); err != nil {
 		t.Fatal(err)
 	}
 	engine, err := app.Engine()
@@ -113,29 +117,41 @@ func TestStreamCancellationAndTerminalRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, channel := range map[string]<-chan struct{}{"entered": server.Started, "stopped": server.Stopped, "reading": reading} {
-		if err := engine.Register(name, testscript.Command(testscript.CmdUsage{}, testscript.Handlers{Foreground: testscript.Inline(func(inv *testscript.Invocation) error {
-			select {
-			case <-channel:
-				return nil
-			case <-inv.Context().Done():
-				return inv.Context().Err()
-			}
-		})})); err != nil {
+		if err := engine.Register(
+			name,
+			testscript.Command(
+				testscript.CmdUsage{},
+				testscript.Handlers{Foreground: testscript.Inline(func(inv *testscript.Invocation) error {
+					select {
+					case <-channel:
+						return nil
+					case <-inv.Context().Done():
+						return inv.Context().Err()
+					}
+				})},
+			),
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := engine.Register("deadline", testscript.Command(testscript.CmdUsage{}, testscript.Handlers{Foreground: testscript.Inline(func(inv *testscript.Invocation) error {
-		// The first two contexts belong to canceled resources.
-		<-deadlines
-		<-deadlines
-		deadline := <-deadlines
-		select {
-		case <-deadline.Done():
-			return nil
-		case <-inv.Context().Done():
-			return inv.Context().Err()
-		}
-	})})); err != nil {
+	if err := engine.Register(
+		"deadline",
+		testscript.Command(
+			testscript.CmdUsage{},
+			testscript.Handlers{Foreground: testscript.Inline(func(inv *testscript.Invocation) error {
+				// The first two contexts belong to canceled resources.
+				<-deadlines
+				<-deadlines
+				deadline := <-deadlines
+				select {
+				case <-deadline.Done():
+					return nil
+				case <-inv.Context().Done():
+					return inv.Context().Err()
+				}
+			})},
+		),
+	); err != nil {
 		t.Fatal(err)
 	}
 	runFixture(t, app, fixture(t, os.DirFS("../../test/data/grpc/api"), "cancel.txtar"), "TARGET="+address)
@@ -161,7 +177,8 @@ func TestCancelScopedStreamAcquisition(t *testing.T) {
 		}
 		return streamer(ctx, desc, cc, method, opts...)
 	}
-	if err := app.Extensions().Override(client.Name, ext.GRPCOptions(client.WithDialOptions(grpc.WithStreamInterceptor(interceptor)))); err != nil {
+	if err := app.Extensions().
+		Override(client.Name, ext.GRPCOptions(client.WithDialOptions(grpc.WithStreamInterceptor(interceptor)))); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -170,7 +187,8 @@ func TestCancelScopedStreamAcquisition(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		_, err := app.RunScript(ctx, &testharness.Run{Workdir: work, Script: txtar.Parse([]byte(
-			"with grpc connect " + address + " do\nwith stream fixture.Service/Watch --wait-for-ready do\nend\nend\n"))})
+			"with grpc connect " + address + " do\nwith stream fixture.Service/Watch --wait-for-ready do\nend\nend\n",
+		))})
 		done <- err
 	}()
 	select {
@@ -203,7 +221,11 @@ type fixedResolver struct{ address string }
 
 func (fixedResolver) Scheme() string { return "fixture" }
 
-func (r fixedResolver) Build(_ resolver.Target, cc resolver.ClientConn, _ resolver.BuildOptions) (resolver.Resolver, error) {
+func (r fixedResolver) Build(
+	_ resolver.Target,
+	cc resolver.ClientConn,
+	_ resolver.BuildOptions,
+) (resolver.Resolver, error) {
 	if err := cc.UpdateState(resolver.State{Addresses: []resolver.Address{{Addr: r.address}}}); err != nil {
 		return nil, err
 	}

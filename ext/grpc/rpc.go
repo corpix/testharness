@@ -106,7 +106,9 @@ func rpcResult(ctx context.Context, evidence *trailerEvidence, codec *rpcCodec, 
 		}
 	}
 	if !onWire {
-		return nil, testscript.OperationFailed(errors.Errorf("RPC failed locally or without terminal trailers (%s)", status.Code(err)))
+		return nil, testscript.OperationFailed(
+			errors.Errorf("RPC failed locally or without terminal trailers (%s)", status.Code(err)),
+		)
 	}
 	return result, nil
 }

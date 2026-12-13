@@ -56,7 +56,11 @@ func (o recordOption) Apply(e ext.Extension) error {
 }
 
 func (c *configurable) With(opts ...ext.Option) (ext.Extension, error) {
-	clone := &configurable{stub: stub{name: c.name, install: c.install}, opts: append([]string(nil), c.opts...), fail: c.fail}
+	clone := &configurable{
+		stub: stub{name: c.name, install: c.install},
+		opts: append([]string(nil), c.opts...),
+		fail: c.fail,
+	}
 	for _, opt := range opts {
 		if err := opt.Apply(clone); err != nil {
 			return nil, err
@@ -332,9 +336,13 @@ func (s *commandStub) Name() string { return s.name }
 
 func (s *commandStub) Install(engine *testscript.Engine) error {
 	return engine.Register(s.name, testscript.Command(
-		testscript.CmdUsage{Summary: "emit the extension's name"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{
+			Summary: "emit the extension's name",
+		},
+		testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) {
 			return func(context.Context) (string, string, error) { return s.name + "\n", "", nil }, nil
-		}}))
+		}},
+	))
 }
 
 func TestInstallRegistersCommands(t *testing.T) {

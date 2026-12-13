@@ -170,7 +170,11 @@ func (d *descriptors) method(raw string) (protoreflect.MethodDescriptor, error) 
 	return method, nil
 }
 
-func (d *descriptors) request(ctx context.Context, method protoreflect.MethodDescriptor, data []byte) (*dynamicpb.Message, error) {
+func (d *descriptors) request(
+	ctx context.Context,
+	method protoreflect.MethodDescriptor,
+	data []byte,
+) (*dynamicpb.Message, error) {
 	msg := dynamicpb.NewMessage(method.Input())
 	unmarshal := protojson.UnmarshalOptions{Resolver: d.types}
 	if data != nil {

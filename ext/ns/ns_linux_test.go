@@ -78,7 +78,11 @@ func newIntegrationHarness(t *testing.T, dir string) *integrationHarness {
 	}
 	ih := &integrationHarness{h: &harness{t: t, rec: &recorder{}, ns: x, commands: map[string]testscript.Cmd{}}}
 	ih.h.commands["probe"] = testscript.Command(
-		testscript.CmdUsage{Summary: "record the calling thread's namespace", Args: "[note]"}, testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
+		testscript.CmdUsage{
+			Summary: "record the calling thread's namespace",
+			Args:    "[note]",
+		},
+		testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
 			return func(context.Context) (string, string, error) {
 				id, _ := os.Readlink("/proc/thread-self/ns/net")
 				ih.ids = append(ih.ids, id)
@@ -89,7 +93,8 @@ func newIntegrationHarness(t *testing.T, dir string) *integrationHarness {
 				}
 				return inv.Args[0] + "\n", "", nil
 			}, nil
-		}))
+		}),
+	)
 	return ih
 }
 
@@ -224,7 +229,11 @@ func TestNSFailureRestores(t *testing.T) {
 		ih.h.fail("assertboom", testscript.Assertion(errors.New("assert boom")))
 		ih.h.fail("terminalboom", errors.New("terminal boom"))
 		ih.h.commands["panics"] = testscript.Command(
-			testscript.CmdUsage{Summary: "panic in the foreground"}, testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) { panic("ns boom") }})
+			testscript.CmdUsage{
+				Summary: "panic in the foreground",
+			},
+			testscript.Handlers{Foreground: func(*testscript.Invocation) (testscript.Task, error) { panic("ns boom") }},
+		)
 		return ih
 	}
 
@@ -284,7 +293,12 @@ func TestNSComposesWithEngineCapabilities(t *testing.T) {
 		// bounded: run the block under a deadline, the engine composition
 		// example, so a derived context reaches the nested invocation.
 		ih.h.commands["bounded"] = testscript.Command(
-			testscript.CmdUsage{Summary: "run the block under a deadline", Args: "duration", Block: "<action...>"}, testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
+			testscript.CmdUsage{
+				Summary: "run the block under a deadline",
+				Args:    "duration",
+				Block:   "<action...>",
+			},
+			testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
 				d, err := time.ParseDuration(inv.Args[0])
 				if err != nil {
 					return nil, err
@@ -295,29 +309,45 @@ func TestNSComposesWithEngineCapabilities(t *testing.T) {
 						return context.WithTimeout(p, d)
 					},
 				}).Err
-			}})
+			}},
+		)
 		// hang: blocks until its context ends.
 		ih.h.commands["hang"] = testscript.Command(
-			testscript.CmdUsage{Summary: "block until canceled"}, testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
+			testscript.CmdUsage{
+				Summary: "block until canceled",
+			},
+			testscript.Both(func(inv *testscript.Invocation) (testscript.Task, error) {
 				return func(ctx context.Context) (string, string, error) {
 					<-ctx.Done()
 					return "", "", ctx.Err()
 				}, nil
-			}))
+			}),
+		)
 		// with: opens a scope with a bound command, the engine composition
 		// example.
 		ih.h.commands["with"] = testscript.Command(
-			testscript.CmdUsage{Summary: "run the block with a scoped binding", Args: "name", Block: "<action...>"}, testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
+			testscript.CmdUsage{
+				Summary: "run the block with a scoped binding",
+				Args:    "name",
+				Block:   "<action...>",
+			},
+			testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
 				return nil, inv.InScope(func(s *testscript.Scope) error {
 					if err := s.Bind("use", testscript.Command(
-						testscript.CmdUsage{Summary: "use the scoped binding", Args: "what"}, testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
+						testscript.CmdUsage{
+							Summary: "use the scoped binding",
+							Args:    "what",
+						},
+						testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
 							return nil, nil
-						}})); err != nil {
+						}},
+					)); err != nil {
 						return err
 					}
 					return inv.Invoke(testscript.Call{Scope: s, Block: inv.Block()}).Err
 				})
-			}})
+			}},
+		)
 		return ih
 	}
 
@@ -348,14 +378,19 @@ func TestNSComposesWithEngineCapabilities(t *testing.T) {
 	t.Run("output capture", func(t *testing.T) {
 		ih := newH(t)
 		ih.h.commands["capture"] = testscript.Command(
-			testscript.CmdUsage{Summary: "capture the block's output", Block: "<action...>"}, testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
+			testscript.CmdUsage{
+				Summary: "capture the block's output",
+				Block:   "<action...>",
+			},
+			testscript.Handlers{Foreground: func(inv *testscript.Invocation) (testscript.Task, error) {
 				res := inv.Invoke(testscript.Call{Block: inv.Block(), CaptureOutput: true})
 				if res.Err != nil {
 					return nil, res.Err
 				}
 				ih.h.rec.add("captured:" + strings.TrimSpace(res.Stdout))
 				return nil, nil
-			}})
+			}},
+		)
 		log, err := ih.run("capture do\nns example probe emitted\nend\n")
 		if err != nil {
 			t.Fatalf("execute: %v (log %s)", err, log)

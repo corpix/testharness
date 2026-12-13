@@ -33,7 +33,10 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 						return err
 					}
 					app, _ := AppFromContext(ctx)
-					_, runErr := app.RunScript(ctx, &testharness.Run{Script: &testharness.Archive{Comment: data}, Workdir: filepath.Dir(path)})
+					_, runErr := app.RunScript(
+						ctx,
+						&testharness.Run{Script: &testharness.Archive{Comment: data}, Workdir: filepath.Dir(path)},
+					)
 					return runErr
 				}}
 			}},
@@ -42,18 +45,24 @@ func TestSecondSignalTerminatesStalledRun(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				return engine.Register("stall", testscript.Command(testharness.CmdUsage{}, testscript.Both(func(inv *testharness.Invocation) (testharness.Task, error) {
-					background := inv.Background
-					return func(ctx context.Context) (string, string, error) {
-						if background {
-							// The root close starts once the script ends and
-							// cancels this operation before either signal.
-							<-ctx.Done()
-						}
-						fmt.Println("ready")
-						select {}
-					}, nil
-				})))
+				return engine.Register(
+					"stall",
+					testscript.Command(
+						testharness.CmdUsage{},
+						testscript.Both(func(inv *testharness.Invocation) (testharness.Task, error) {
+							background := inv.Background
+							return func(ctx context.Context) (string, string, error) {
+								if background {
+									// The root close starts once the script ends and
+									// cancels this operation before either signal.
+									<-ctx.Done()
+								}
+								fmt.Println("ready")
+								select {}
+							}, nil
+						}),
+					),
+				)
 			},
 		})
 		os.Exit(app.main([]string{"drive"}))

@@ -1,8 +1,6 @@
 set shell := ["bash", "-cu"]
 set lazy := true
 
-hq := "git.tatikoma.dev"
-
 default: check
 
 # vet the suite and the e2e-tagged files, then the full test suite with the
@@ -17,8 +15,7 @@ vet:
   if [[ "$(go env GOOS)" == linux ]]; then go vet -tags=e2e ./test/e2e; fi
 
 fmt:
-  gofumpt -w ./
-  goimports -regroup -format-only -local {{hq}}/ -w *.go ext/ cli/ cmd/ examples/ internal/
+  treefmt
 
 # build and run every e2e nix check (e2e and e2e-*); extra arguments are
 # passed to nix build, e.g. `just test-e2e --rebuild` to rerun past the cache

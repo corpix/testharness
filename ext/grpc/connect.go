@@ -88,7 +88,11 @@ func (c *connection) descriptors(ctx context.Context, options settings) *descrip
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	fallback := protoresolve.ResolverFromPool(protoregistry.GlobalFiles)
-	reflection := grpcreflect.NewClientAuto(ctx, reflectionConnection{c.client, c.optionsFor(options)}, grpcreflect.WithFallbackResolvers(protoregistry.GlobalFiles, protoregistry.GlobalTypes))
+	reflection := grpcreflect.NewClientAuto(
+		ctx,
+		reflectionConnection{c.client, c.optionsFor(options)},
+		grpcreflect.WithFallbackResolvers(protoregistry.GlobalFiles, protoregistry.GlobalTypes),
+	)
 	files := reflection.AsResolver()
 	return &descriptors{
 		files: files, types: protoresolve.Combine(files, fallback).AsTypeResolver(), services: reflection.ListServices,
@@ -134,6 +138,11 @@ type reflectionConnection struct {
 	options []grpc.CallOption
 }
 
-func (c reflectionConnection) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+func (c reflectionConnection) NewStream(
+	ctx context.Context,
+	desc *grpc.StreamDesc,
+	method string,
+	opts ...grpc.CallOption,
+) (grpc.ClientStream, error) {
 	return c.ClientConn.NewStream(ctx, desc, method, append(slices.Clone(c.options), opts...)...)
 }

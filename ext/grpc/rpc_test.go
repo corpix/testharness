@@ -25,7 +25,15 @@ func TestObservedRPCStatusSurvivesLocalCancellation(t *testing.T) {
 	if err != nil || got.Code() != codes.PermissionDenied {
 		t.Fatalf("observed remote status: %v, %v", got, err)
 	}
-	if _, err := rpcResult(ctx, evidence, &rpcCodec{}, status.FromContextError(ctx.Err()).Err()); !errors.Is(err, context.Canceled) {
+	if _, err := rpcResult(
+		ctx,
+		evidence,
+		&rpcCodec{},
+		status.FromContextError(ctx.Err()).Err(),
+	); !errors.Is(
+		err,
+		context.Canceled,
+	) {
 		t.Fatalf("local cancellation with trailers: %v", err)
 	}
 }

@@ -249,12 +249,23 @@ func cliRoot[C testharness.Distribution](opts Options[C]) (*Subcommand, error) {
 		return context.WithValue(ctx, appKey{}, app), nil
 	}
 	root := &Subcommand{
-		Name: "testharness", Usage: "run testscript programs",
-		Flags:  []Flag{&urfave.StringFlag{Name: "config", Aliases: []string{"c"}, TakesFile: true, Usage: "load configuration from `PATH`"}},
-		Writer: opts.Stdout, ErrWriter: opts.Stderr,
-		HideHelpCommand: true, Action: helpOrUnknown, OnUsageError: onUsageError,
-		ExitErrHandler: func(context.Context, *Subcommand, error) {},
-		Commands:       []*Subcommand{runCommand(initialize), configCommand(resolve)},
+		Name:  "testharness",
+		Usage: "run testscript programs",
+		Flags: []Flag{
+			&urfave.StringFlag{
+				Name:      "config",
+				Aliases:   []string{"c"},
+				TakesFile: true,
+				Usage:     "load configuration from `PATH`",
+			},
+		},
+		Writer:          opts.Stdout,
+		ErrWriter:       opts.Stderr,
+		HideHelpCommand: true,
+		Action:          helpOrUnknown,
+		OnUsageError:    onUsageError,
+		ExitErrHandler:  func(context.Context, *Subcommand, error) {},
+		Commands:        []*Subcommand{runCommand(initialize), configCommand(resolve)},
 	}
 	names := map[string]bool{"run": true, "config": true}
 	for _, factory := range opts.Subcommands {
@@ -351,7 +362,12 @@ func runCommand(initialize urfave.BeforeFunc) *Subcommand {
 		Flags: []Flag{
 			&urfave.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "stream the execution transcript"},
 			&urfave.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Usage: "show failure diagnostics only"},
-			&urfave.StringFlag{Name: "workdir", Aliases: []string{"C"}, TakesFile: true, Usage: "use existing `DIR` instead of a temporary directory"},
+			&urfave.StringFlag{
+				Name:      "workdir",
+				Aliases:   []string{"C"},
+				TakesFile: true,
+				Usage:     "use existing `DIR` instead of a temporary directory",
+			},
 			&urfave.BoolFlag{Name: "work", Usage: "print the working directory and keep it"},
 		},
 		Action: func(ctx context.Context, cmd *Subcommand) error {
@@ -458,7 +474,11 @@ func runAction(ctx context.Context, cmd *Subcommand) error {
 	})
 	if !cmd.IsSet("workdir") && !cmd.Bool("work") {
 		if errors.Is(runErr, testscript.ErrShutdownIncomplete) {
-			if _, err := fmt.Fprintf(consoleText{stderr}, "WORK=%s (retained after incomplete shutdown)\n", workdir); err != nil {
+			if _, err := fmt.Fprintf(
+				consoleText{stderr},
+				"WORK=%s (retained after incomplete shutdown)\n",
+				workdir,
+			); err != nil {
 				runErr = errors.Join(runErr, err)
 			}
 		} else if err := os.RemoveAll(workdir); err != nil {

@@ -1,6 +1,5 @@
 {
   lib,
-  pkgs,
   testers,
   testharness,
   e2eSuite,

@@ -132,7 +132,11 @@ func TestToolboxRegistryIsConfigurable(t *testing.T) {
 		t.Fatalf("Toolbox: %v", err)
 	}
 	original, _ := reg.Get(ns.Name)
-	if err := reg.Override(ns.Name, ext.NSOptions(ns.WithDirectory("")), ext.NSOptions(ns.WithDirectory("other"))); err != nil {
+	if err := reg.Override(
+		ns.Name,
+		ext.NSOptions(ns.WithDirectory("")),
+		ext.NSOptions(ns.WithDirectory("other")),
+	); err != nil {
 		t.Fatalf("Override: %v", err)
 	}
 	updated, ok := reg.Get(ns.Name)
