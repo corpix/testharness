@@ -11,6 +11,10 @@ No AI attribution in commits, comments, files, or reports.
   to the component.
 - Define all methods of a type in one source file, including methods with
   value and pointer receivers.
+- `just fmt` is authoritative: accept its output on every file it touches —
+  never revert it, hand-edit it, or drop files from it because they are
+  unrelated to the current change. Formatting that lands outside the
+  current change goes into its own `repo:` commit.
 - Keep helper logic at the narrowest scope that owns it. When a helper
   expresses a responsibility of an existing type, define it as a method in
   that type's method file, even if it does not read receiver state. For logic
