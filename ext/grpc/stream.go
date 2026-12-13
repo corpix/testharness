@@ -5,7 +5,7 @@ import (
 	"io"
 	"sync"
 
-	native "google.golang.org/grpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -16,7 +16,7 @@ import (
 )
 
 type stream struct {
-	client      native.ClientStream
+	client      grpc.ClientStream
 	method      protoreflect.MethodDescriptor
 	descriptors *descriptors
 	evidence    *trailerEvidence

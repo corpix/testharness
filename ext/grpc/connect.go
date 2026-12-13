@@ -8,7 +8,7 @@ import (
 
 	"github.com/jhump/protoreflect/v2/grpcreflect"
 	"github.com/jhump/protoreflect/v2/protoresolve"
-	native "google.golang.org/grpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
@@ -17,9 +17,9 @@ import (
 )
 
 type connection struct {
-	client      *native.ClientConn
+	client      *grpc.ClientConn
 	options     settings
-	callOptions []native.CallOption
+	callOptions []grpc.CallOption
 	local       *descriptors
 	lifetime    context.Context
 	cancel      context.CancelFunc
@@ -64,21 +64,21 @@ func (c *connection) rpcContext(parent context.Context, options settings) (conte
 	}
 }
 
-func (c *connection) optionsFor(options settings) []native.CallOption {
+func (c *connection) optionsFor(options settings) []grpc.CallOption {
 	calls := slices.Clone(c.callOptions)
 	if options.waitForReady != nil {
-		calls = append(calls, native.WaitForReady(*options.waitForReady))
+		calls = append(calls, grpc.WaitForReady(*options.waitForReady))
 	}
 	return calls
 }
 
-func (c *connection) applicationOptions(options settings, codec *rpcCodec) []native.CallOption {
-	calls := append([]native.CallOption{native.ForceCodecV2(codec)}, c.optionsFor(options)...)
+func (c *connection) applicationOptions(options settings, codec *rpcCodec) []grpc.CallOption {
+	calls := append([]grpc.CallOption{grpc.ForceCodecV2(codec)}, c.optionsFor(options)...)
 	if options.maxRecv != 0 {
-		calls = append(calls, native.MaxCallRecvMsgSize(int(options.maxRecv)))
+		calls = append(calls, grpc.MaxCallRecvMsgSize(int(options.maxRecv)))
 	}
 	if options.maxSend != 0 {
-		calls = append(calls, native.MaxCallSendMsgSize(int(options.maxSend)))
+		calls = append(calls, grpc.MaxCallSendMsgSize(int(options.maxSend)))
 	}
 	return calls
 }
@@ -115,7 +115,7 @@ func (c *connection) newStream(parent context.Context, options settings, name st
 	d.reset()
 	ctx, evidence := watchTrailers(ctx)
 	codec := &rpcCodec{descriptors: d}
-	client, err := c.client.NewStream(ctx, &native.StreamDesc{
+	client, err := c.client.NewStream(ctx, &grpc.StreamDesc{
 		ClientStreams: method.IsStreamingClient(), ServerStreams: method.IsStreamingServer(),
 	}, rpcPath(method), c.applicationOptions(options, codec)...)
 	if err != nil {
@@ -131,10 +131,10 @@ func (c *connection) newStream(parent context.Context, options settings, name st
 }
 
 type reflectionConnection struct {
-	*native.ClientConn
-	options []native.CallOption
+	*grpc.ClientConn
+	options []grpc.CallOption
 }
 
-func (c reflectionConnection) NewStream(ctx context.Context, desc *native.StreamDesc, method string, opts ...native.CallOption) (native.ClientStream, error) {
+func (c reflectionConnection) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
 	return c.ClientConn.NewStream(ctx, desc, method, append(slices.Clone(c.options), opts...)...)
 }

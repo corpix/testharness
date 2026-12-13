@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"golang.org/x/tools/txtar"
-	native "google.golang.org/grpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -38,7 +38,7 @@ func listen(t testing.TB, network, address string) net.Listener {
 }
 
 // TCP starts a server on an ephemeral loopback port.
-func TCP(t testing.TB, alpha bool, opts ...native.ServerOption) (*Server, string) {
+func TCP(t testing.TB, alpha bool, opts ...grpc.ServerOption) (*Server, string) {
 	t.Helper()
 	server := New(t, alpha, opts...)
 	listener := listen(t, "tcp4", "127.0.0.1:0")
@@ -89,10 +89,10 @@ func TransportFixtures(t testing.TB) ([]txtar.File, []string) {
 	ca, key, caPEM := makeCA(t)
 	serverTLS, _, _ := makeLeaf(t, ca, key, false)
 	_, clientPEM, clientKey := makeLeaf(t, ca, key, true)
-	_, tlsAddress := TCP(t, false, native.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{serverTLS}})))
+	_, tlsAddress := TCP(t, false, grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{serverTLS}})))
 	pool := x509.NewCertPool()
 	pool.AddCert(ca)
-	_, mutualAddress := TCP(t, false, native.Creds(credentials.NewTLS(&tls.Config{
+	_, mutualAddress := TCP(t, false, grpc.Creds(credentials.NewTLS(&tls.Config{
 		Certificates: []tls.Certificate{serverTLS}, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert,
 	})))
 	server := New(t, false)

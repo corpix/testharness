@@ -17,7 +17,7 @@ import (
 	"github.com/bufbuild/protocompile/wellknownimports"
 	"github.com/jhump/protoreflect/v2/protoprint"
 	"github.com/jhump/protoreflect/v2/protoresolve"
-	native "google.golang.org/grpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials"
@@ -40,8 +40,8 @@ const Name = "grpc"
 type Extension struct {
 	config      Config
 	dir         string
-	dialOptions []native.DialOption
-	callOptions []native.CallOption
+	dialOptions []grpc.DialOption
+	callOptions []grpc.CallOption
 	transport   credentials.TransportCredentials
 	perRPC      credentials.PerRPCCredentials
 	resolvers   []resolver.Builder
@@ -162,7 +162,7 @@ func (e *Extension) call(bound *connection) testscript.Handler {
 			var headers, trailers metadata.MD
 			codec := &rpcCodec{descriptors: d}
 			callOptions := conn.applicationOptions(options, codec)
-			callOptions = append(callOptions, native.Header(&headers), native.Trailer(&trailers))
+			callOptions = append(callOptions, grpc.Header(&headers), grpc.Trailer(&trailers))
 			d.reset()
 			ctx, evidence := watchTrailers(ctx)
 			err = conn.client.Invoke(ctx, rpcPath(rpc), request, response, callOptions...)
@@ -403,17 +403,17 @@ func (e *Extension) openConnection(ctx context.Context, target string, options s
 		return nil, stderrors.Join(err, network.close())
 	}
 	// grpc-go selects the first channel-local builder for a scheme.
-	dials := []native.DialOption{native.WithResolvers(network.builders(e.resolvers)...)}
+	dials := []grpc.DialOption{grpc.WithResolvers(network.builders(e.resolvers)...)}
 	dials = append(dials, e.dialOptions...)
-	dials = append(dials, native.WithTransportCredentials(creds), native.WithStatsHandler(trailerObserver{}))
+	dials = append(dials, grpc.WithTransportCredentials(creds), grpc.WithStatsHandler(trailerObserver{}))
 	if e.perRPC != nil {
-		dials = append(dials, native.WithPerRPCCredentials(e.perRPC))
+		dials = append(dials, grpc.WithPerRPCCredentials(e.perRPC))
 	}
 	if options.authority != "" {
-		dials = append(dials, native.WithAuthority(options.authority))
+		dials = append(dials, grpc.WithAuthority(options.authority))
 	}
 	dials = network.socketDialer(dials)
-	client, err := native.NewClient(target, dials...)
+	client, err := grpc.NewClient(target, dials...)
 	if err != nil {
 		return nil, stderrors.Join(errors.Wrap(err, "construct channel"), network.close())
 	}
@@ -507,7 +507,7 @@ func (e *Extension) credentials(options settings) (credentials.TransportCredenti
 	return credentials.NewTLS(conf), nil
 }
 
-func (e *Extension) connectionReady(parent context.Context, client *native.ClientConn, timeout time.Duration) error {
+func (e *Extension) connectionReady(parent context.Context, client *grpc.ClientConn, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	for {

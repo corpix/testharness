@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	native "google.golang.org/grpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/resolver"
 
@@ -29,7 +29,7 @@ func WithConfigDirectory(dir string) Option {
 
 // WithDialOptions adds native channel options. Use the typed options below
 // for credentials and resolvers. The isolated path controls socket creation.
-func WithDialOptions(options ...native.DialOption) Option {
+func WithDialOptions(options ...grpc.DialOption) Option {
 	options = slices.Clone(options)
 	return func(e *Extension) error {
 		e.dialOptions = append(slices.Clone(e.dialOptions), options...)
@@ -38,7 +38,7 @@ func WithDialOptions(options ...native.DialOption) Option {
 }
 
 // WithCallOptions adds native options to application and reflection RPCs.
-func WithCallOptions(options ...native.CallOption) Option {
+func WithCallOptions(options ...grpc.CallOption) Option {
 	options = slices.Clone(options)
 	return func(e *Extension) error {
 		e.callOptions = append(slices.Clone(e.callOptions), options...)

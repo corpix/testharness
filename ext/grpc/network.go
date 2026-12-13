@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	native "google.golang.org/grpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/resolver"
 
@@ -94,9 +94,9 @@ func (n *namespaceNetwork) builders(configured []resolver.Builder) []resolver.Bu
 	return append(builders, configured...)
 }
 
-func (n *namespaceNetwork) socketDialer(options []native.DialOption) []native.DialOption {
+func (n *namespaceNetwork) socketDialer(options []grpc.DialOption) []grpc.DialOption {
 	if n != nil {
-		return append(options, native.WithContextDialer(n.dial))
+		return append(options, grpc.WithContextDialer(n.dial))
 	}
 	return options
 }
