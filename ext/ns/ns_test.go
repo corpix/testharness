@@ -72,7 +72,7 @@ func (h *harness) fail(name string, err error) {
 
 // execute runs the program, converting a handler panic into an error: the
 // harness is the host for these scripts.
-func execute(engine *testscript.Engine, state *testscript.State, program string, log io.Writer) (err error) {
+func (h *harness) execute(engine *testscript.Engine, state *testscript.State, program string, log io.Writer) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = errors.Errorf("panic: %v\n%s", r, debug.Stack())
@@ -97,7 +97,7 @@ func (h *harness) run(program string) (string, error) {
 		h.t.Fatal(err)
 	}
 	log := &strings.Builder{}
-	execErr := execute(engine, state, program, log)
+	execErr := h.execute(engine, state, program, log)
 	if closeErr := state.CloseAndWait(log); closeErr != nil {
 		execErr = stderrors.Join(execErr, closeErr)
 	}
