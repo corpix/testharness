@@ -9,14 +9,13 @@
 let
   fs = lib.fileset;
 
-  # Add the VM test package, its helpers, and its fixtures to the CLI sources.
+  # Include all Go sources for the VM build and retain the CLI's module and
+  # vendor files alongside the embedded VM fixtures.
   e2eSrc = fs.toSource {
     inherit root;
     fileset = fs.unions [
       goSources
-      (root + "/test/e2e")
-      (root + "/internal/test/fixture.go")
-      (root + "/internal/test/grpcserver")
+      (fs.fileFilter (file: file.hasExt "go") root)
       (root + "/test/data/e2e")
       (fs.difference (root + "/test/data/grpc") (root + "/test/data/grpc/api"))
     ];
