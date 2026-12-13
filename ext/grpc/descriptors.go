@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	"github.com/bufbuild/protocompile"
-	"github.com/bufbuild/protocompile/wellknownimports"
-	"github.com/jhump/protoreflect/v2/protoprint"
 	"github.com/jhump/protoreflect/v2/protoresolve"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -43,47 +41,6 @@ type descriptors struct {
 	services func() ([]protoreflect.FullName, error)
 	close    func()
 	reset    func()
-}
-
-func loadDescriptors(ctx context.Context, options settings) (*descriptors, error) {
-	if options.protoset == "" && len(options.proto) == 0 {
-		return nil, nil
-	}
-	var roots []string
-	var source protocompile.Resolver
-	var err error
-	if options.protoset != "" {
-		roots, source, err = descriptorSet(options.protoset)
-	} else {
-		roots, source, err = protoSources(options)
-	}
-	if err != nil {
-		return nil, err
-	}
-	compiler := protocompile.Compiler{Resolver: wellknownimports.WithStandardImports(source), SourceInfoMode: protocompile.SourceInfoStandard}
-	compiled, err := compiler.Compile(ctx, roots...)
-	if err != nil {
-		return nil, err
-	}
-	var files protoregistry.Files
-	seen := make(map[string]bool)
-	for _, file := range compiled {
-		if err := registerFile(&files, seen, file); err != nil {
-			return nil, err
-		}
-	}
-	local := protoresolve.ResolverFromPool(&files)
-	all := protoresolve.Combine(local, protoresolve.ResolverFromPool(protoregistry.GlobalFiles))
-	return &descriptors{files: local, types: all.AsTypeResolver(), close: func() {}, reset: func() {}, services: func() ([]protoreflect.FullName, error) {
-		var services []protoreflect.FullName
-		files.RangeFiles(func(file protoreflect.FileDescriptor) bool {
-			for i := 0; i < file.Services().Len(); i++ {
-				services = append(services, file.Services().Get(i).FullName())
-			}
-			return true
-		})
-		return services, nil
-	}}, nil
 }
 
 func registerFile(files *protoregistry.Files, seen map[string]bool, file protoreflect.FileDescriptor) error {
@@ -241,73 +198,4 @@ func (d *descriptors) response(msg proto.Message) (string, error) {
 	}
 	output.WriteByte('\n')
 	return output.String(), nil
-}
-
-func introspect(bound *connection, describe bool) testscript.Handler {
-	return func(inv *testscript.Invocation) (testscript.Task, error) {
-		conn, args, err := resource(inv, bound)
-		if err != nil {
-			return nil, err
-		}
-		if len(args) > 1 || describe && len(args) != 1 {
-			return nil, testscript.ErrUsage
-		}
-		var name protoreflect.FullName
-		if len(args) == 1 {
-			name = protoreflect.FullName(args[0])
-			if describe && strings.Contains(args[0], "/") {
-				service, method, err := methodName(args[0])
-				if err != nil {
-					return nil, err
-				}
-				name = service.Append(method)
-			}
-			if !name.IsValid() {
-				return nil, testscript.Usage(errors.New("invalid protobuf symbol"))
-			}
-		}
-		return func(parent context.Context) (string, string, error) {
-			ctx, end := conn.rpcContext(parent, conn.options)
-			defer end()
-			d := conn.descriptors(ctx, conn.options)
-			defer d.close()
-			var text string
-			var err error
-			switch {
-			case describe:
-				var desc protoreflect.Descriptor
-				desc, err = d.files.FindDescriptorByName(name)
-				if err == nil {
-					printer := protoprint.Printer{}
-					text, err = printer.PrintProtoToString(desc)
-					if text != "" && !strings.HasSuffix(text, "\n") {
-						text += "\n"
-					}
-				}
-			case name == "":
-				var services []protoreflect.FullName
-				services, err = d.services()
-				slices.Sort(services)
-				var output strings.Builder
-				for _, service := range services {
-					output.WriteString(string(service) + "\n")
-				}
-				text = output.String()
-			default:
-				var service protoreflect.ServiceDescriptor
-				service, err = d.service(name)
-				if err == nil {
-					methods := make([]string, service.Methods().Len())
-					for i := range methods {
-						methods[i] = string(name) + "/" + string(service.Methods().Get(i).Name())
-					}
-					slices.Sort(methods)
-					if len(methods) != 0 {
-						text = strings.Join(methods, "\n") + "\n"
-					}
-				}
-			}
-			return text, "", operationError(ctx, "descriptor introspection", err)
-		}, nil
-	}
 }

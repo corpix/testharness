@@ -2,7 +2,6 @@ package grpc
 
 import (
 	"context"
-	stderrors "errors"
 	"io"
 	"sync"
 
@@ -38,117 +37,6 @@ type streamResult struct {
 	status            *status.Status
 	err               error
 	headers, trailers metadata.MD
-}
-
-func openStream(bound *connection) testscript.Handler {
-	return func(inv *testscript.Invocation) (testscript.Task, error) {
-		conn, args, err := resource(inv, bound)
-		if err != nil {
-			return nil, err
-		}
-		if len(args) == 0 {
-			return nil, testscript.ErrUsage
-		}
-		if inv.Background && inv.OperationName == "" {
-			return nil, testscript.Usage(errors.New("stream requires a named operation"))
-		}
-		if _, _, err := methodName(args[0]); err != nil {
-			return nil, err
-		}
-		flags, err := parseFlags(args[1:], streamFlags)
-		if err != nil {
-			return nil, err
-		}
-		options, err := conn.rpcSettings(flags)
-		if err != nil {
-			return nil, testscript.Usage(err)
-		}
-		parent := inv.Context()
-		detach := func() {}
-		stopAcquisition := func() bool { return true }
-		if !inv.Background {
-			if deadline, ok := parent.Deadline(); ok {
-				parent, detach = context.WithDeadline(context.WithoutCancel(parent), deadline)
-			} else {
-				parent, detach = context.WithCancel(context.WithoutCancel(parent))
-			}
-			// A foreground initializer can be in a short-lived invocation
-			// frame. Honor its cancellation through acquisition, then let
-			// the scope own the acquired stream.
-			stopAcquisition = context.AfterFunc(inv.Context(), detach)
-		}
-		s, err := newStream(parent, conn, options, args[0])
-		stopAcquisition()
-		if canceled := inv.Context().Err(); canceled != nil {
-			if s != nil {
-				s.end()
-				s.descriptors.close()
-			}
-			err = canceled
-		}
-		if err != nil {
-			detach()
-			return nil, err
-		}
-		s.cleanup = sync.OnceFunc(func() {
-			s.end()
-			detach()
-			s.descriptors.close()
-		})
-		cleanup := func(context.Context) error { s.cleanup(); return nil }
-		if err := own(inv, cleanup); err != nil {
-			return nil, stderrors.Join(err, cleanup(context.Background()))
-		}
-		if err := publish(inv, s); err != nil {
-			return nil, err
-		}
-		if !inv.Background {
-			return nil, streamCommands(s).bind(inv.Scope())
-		}
-		return func(ctx context.Context) (string, string, error) {
-			// Retain the resource after an RPC deadline or connection closure.
-			// Only the owner or finish releases it, so a saved terminal status
-			// can still be asserted.
-			select {
-			case <-ctx.Done():
-			case <-s.done:
-			}
-			return "", "", nil
-		}, nil
-	}
-}
-
-func newStream(parent context.Context, conn *connection, options settings, name string) (*stream, error) {
-	ctx, end := conn.rpcContext(parent, options)
-	d := conn.descriptors(ctx, options)
-	method, err := d.method(name)
-	if err != nil {
-		err = operationError(ctx, "resolve stream method", err)
-		end()
-		d.close()
-		return nil, err
-	}
-	if !method.IsStreamingClient() && !method.IsStreamingServer() {
-		end()
-		d.close()
-		return nil, testscript.Usage(errors.New("unary method requires grpc call"))
-	}
-	d.reset()
-	ctx, evidence := watchTrailers(ctx)
-	codec := &rpcCodec{descriptors: d}
-	client, err := conn.client.NewStream(ctx, &native.StreamDesc{
-		ClientStreams: method.IsStreamingClient(), ServerStreams: method.IsStreamingServer(),
-	}, rpcPath(method), conn.applicationOptions(options, codec)...)
-	if err != nil {
-		err = operationError(ctx, "open stream", err)
-		end()
-		d.close()
-		return nil, err
-	}
-	return &stream{
-		client: client, method: method, descriptors: d, evidence: evidence,
-		codec: codec, ctx: ctx, end: end, done: make(chan struct{}),
-	}, nil
 }
 
 type streamAction uint8

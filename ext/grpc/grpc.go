@@ -9,13 +9,24 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/bufbuild/protocompile"
+	"github.com/bufbuild/protocompile/wellknownimports"
+	"github.com/jhump/protoreflect/v2/protoprint"
+	"github.com/jhump/protoreflect/v2/protoresolve"
 	native "google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/resolver"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness/internal/config"
@@ -99,10 +110,222 @@ func (e *Extension) connectionCommands(bound *connection) commands {
 		prefix = "*CONN "
 	}
 	return commands{
-		"call":     command("invoke a unary RPC", prefix+"METHOD [OPTIONS]", testscript.Both(call(bound))),
-		"stream":   command("open a streaming RPC", prefix+"METHOD [OPTIONS]", testscript.Both(openStream(bound))),
-		"list":     command("list services or methods", prefix+"[SERVICE]", testscript.Handlers{Foreground: introspect(bound, false)}),
-		"describe": command("print a protobuf descriptor", prefix+"SYMBOL", testscript.Handlers{Foreground: introspect(bound, true)}),
+		"call":     command("invoke a unary RPC", prefix+"METHOD [OPTIONS]", testscript.Both(e.call(bound))),
+		"stream":   command("open a streaming RPC", prefix+"METHOD [OPTIONS]", testscript.Both(e.openStream(bound))),
+		"list":     command("list services or methods", prefix+"[SERVICE]", testscript.Handlers{Foreground: e.introspect(bound, false)}),
+		"describe": command("print a protobuf descriptor", prefix+"SYMBOL", testscript.Handlers{Foreground: e.introspect(bound, true)}),
+	}
+}
+
+func (e *Extension) call(bound *connection) testscript.Handler {
+	return func(inv *testscript.Invocation) (testscript.Task, error) {
+		conn, args, err := resource(inv, bound)
+		if err != nil {
+			return nil, err
+		}
+		if len(args) == 0 {
+			return nil, testscript.ErrUsage
+		}
+		method := args[0]
+		if _, _, err := methodName(method); err != nil {
+			return nil, err
+		}
+		flags, err := parseFlags(args[1:], callFlags)
+		if err != nil {
+			return nil, err
+		}
+		options, err := conn.rpcSettings(flags)
+		if err != nil {
+			return nil, testscript.Usage(err)
+		}
+		payload, err := flags.payload(inv)
+		if err != nil {
+			return nil, err
+		}
+		return func(parent context.Context) (string, string, error) {
+			ctx, end := conn.rpcContext(parent, options)
+			defer end()
+			d := conn.descriptors(ctx, options)
+			defer d.close()
+			rpc, err := d.method(method)
+			if err != nil {
+				return "", "", operationError(ctx, "resolve method", err)
+			}
+			if rpc.IsStreamingClient() || rpc.IsStreamingServer() {
+				return "", "", testscript.Usage(errors.New("streaming method requires grpc stream"))
+			}
+			request, err := d.request(ctx, rpc, payload)
+			if err != nil {
+				return "", "", err
+			}
+			response := dynamicpb.NewMessage(rpc.Output())
+			var headers, trailers metadata.MD
+			codec := &rpcCodec{descriptors: d}
+			callOptions := conn.applicationOptions(options, codec)
+			callOptions = append(callOptions, native.Header(&headers), native.Trailer(&trailers))
+			d.reset()
+			ctx, evidence := watchTrailers(ctx)
+			err = conn.client.Invoke(ctx, rpcPath(rpc), request, response, callOptions...)
+			result, err := rpcResult(ctx, evidence, codec, err)
+			if err != nil {
+				return "", "", err
+			}
+			var output string
+			if result.Code() == codes.OK && flags.expect == codes.OK {
+				output, err = d.response(response)
+				if err != nil {
+					return "", "", operationError(ctx, "encode response", err)
+				}
+			}
+			return output, diagnostics(flags.show, headers, trailers, result, d), assertStatus(result, flags.expect)
+		}, nil
+	}
+}
+
+func (e *Extension) openStream(bound *connection) testscript.Handler {
+	return func(inv *testscript.Invocation) (testscript.Task, error) {
+		conn, args, err := resource(inv, bound)
+		if err != nil {
+			return nil, err
+		}
+		if len(args) == 0 {
+			return nil, testscript.ErrUsage
+		}
+		if inv.Background && inv.OperationName == "" {
+			return nil, testscript.Usage(errors.New("stream requires a named operation"))
+		}
+		if _, _, err := methodName(args[0]); err != nil {
+			return nil, err
+		}
+		flags, err := parseFlags(args[1:], streamFlags)
+		if err != nil {
+			return nil, err
+		}
+		options, err := conn.rpcSettings(flags)
+		if err != nil {
+			return nil, testscript.Usage(err)
+		}
+		parent := inv.Context()
+		detach := func() {}
+		stopAcquisition := func() bool { return true }
+		if !inv.Background {
+			if deadline, ok := parent.Deadline(); ok {
+				parent, detach = context.WithDeadline(context.WithoutCancel(parent), deadline)
+			} else {
+				parent, detach = context.WithCancel(context.WithoutCancel(parent))
+			}
+			// A foreground initializer can be in a short-lived invocation
+			// frame. Honor its cancellation through acquisition, then let
+			// the scope own the acquired stream.
+			stopAcquisition = context.AfterFunc(inv.Context(), detach)
+		}
+		s, err := conn.newStream(parent, options, args[0])
+		stopAcquisition()
+		if canceled := inv.Context().Err(); canceled != nil {
+			if s != nil {
+				s.end()
+				s.descriptors.close()
+			}
+			err = canceled
+		}
+		if err != nil {
+			detach()
+			return nil, err
+		}
+		s.cleanup = sync.OnceFunc(func() {
+			s.end()
+			detach()
+			s.descriptors.close()
+		})
+		cleanup := func(context.Context) error { s.cleanup(); return nil }
+		if err := own(inv, cleanup); err != nil {
+			return nil, stderrors.Join(err, cleanup(context.Background()))
+		}
+		if err := publish(inv, s); err != nil {
+			return nil, err
+		}
+		if !inv.Background {
+			return nil, streamCommands(s).bind(inv.Scope())
+		}
+		return func(ctx context.Context) (string, string, error) {
+			// Retain the resource after an RPC deadline or connection closure.
+			// Only the owner or finish releases it, so a saved terminal status
+			// can still be asserted.
+			select {
+			case <-ctx.Done():
+			case <-s.done:
+			}
+			return "", "", nil
+		}, nil
+	}
+}
+
+func (e *Extension) introspect(bound *connection, describe bool) testscript.Handler {
+	return func(inv *testscript.Invocation) (testscript.Task, error) {
+		conn, args, err := resource(inv, bound)
+		if err != nil {
+			return nil, err
+		}
+		if len(args) > 1 || describe && len(args) != 1 {
+			return nil, testscript.ErrUsage
+		}
+		var name protoreflect.FullName
+		if len(args) == 1 {
+			name = protoreflect.FullName(args[0])
+			if describe && strings.Contains(args[0], "/") {
+				service, method, err := methodName(args[0])
+				if err != nil {
+					return nil, err
+				}
+				name = service.Append(method)
+			}
+			if !name.IsValid() {
+				return nil, testscript.Usage(errors.New("invalid protobuf symbol"))
+			}
+		}
+		return func(parent context.Context) (string, string, error) {
+			ctx, end := conn.rpcContext(parent, conn.options)
+			defer end()
+			d := conn.descriptors(ctx, conn.options)
+			defer d.close()
+			var text string
+			var err error
+			switch {
+			case describe:
+				var desc protoreflect.Descriptor
+				desc, err = d.files.FindDescriptorByName(name)
+				if err == nil {
+					printer := protoprint.Printer{}
+					text, err = printer.PrintProtoToString(desc)
+					if text != "" && !strings.HasSuffix(text, "\n") {
+						text += "\n"
+					}
+				}
+			case name == "":
+				var services []protoreflect.FullName
+				services, err = d.services()
+				slices.Sort(services)
+				var output strings.Builder
+				for _, service := range services {
+					output.WriteString(string(service) + "\n")
+				}
+				text = output.String()
+			default:
+				var service protoreflect.ServiceDescriptor
+				service, err = d.service(name)
+				if err == nil {
+					methods := make([]string, service.Methods().Len())
+					for i := range methods {
+						methods[i] = string(name) + "/" + string(service.Methods().Get(i).Name())
+					}
+					slices.Sort(methods)
+					if len(methods) != 0 {
+						text = strings.Join(methods, "\n") + "\n"
+					}
+				}
+			}
+			return text, "", operationError(ctx, "descriptor introspection", err)
+		}, nil
 	}
 }
 
@@ -168,7 +391,7 @@ func (e *Extension) openConnection(ctx context.Context, target string, options s
 	if err != nil {
 		return nil, err
 	}
-	local, err := loadDescriptors(ctx, options)
+	local, err := e.loadDescriptors(ctx, options)
 	if err != nil {
 		return nil, errors.Wrap(err, "load descriptors")
 	}
@@ -213,6 +436,47 @@ func (e *Extension) openConnection(ctx context.Context, target string, options s
 		}
 	}
 	return conn, nil
+}
+
+func (e *Extension) loadDescriptors(ctx context.Context, options settings) (*descriptors, error) {
+	if options.protoset == "" && len(options.proto) == 0 {
+		return nil, nil
+	}
+	var roots []string
+	var source protocompile.Resolver
+	var err error
+	if options.protoset != "" {
+		roots, source, err = descriptorSet(options.protoset)
+	} else {
+		roots, source, err = protoSources(options)
+	}
+	if err != nil {
+		return nil, err
+	}
+	compiler := protocompile.Compiler{Resolver: wellknownimports.WithStandardImports(source), SourceInfoMode: protocompile.SourceInfoStandard}
+	compiled, err := compiler.Compile(ctx, roots...)
+	if err != nil {
+		return nil, err
+	}
+	var files protoregistry.Files
+	seen := make(map[string]bool)
+	for _, file := range compiled {
+		if err := registerFile(&files, seen, file); err != nil {
+			return nil, err
+		}
+	}
+	local := protoresolve.ResolverFromPool(&files)
+	all := protoresolve.Combine(local, protoresolve.ResolverFromPool(protoregistry.GlobalFiles))
+	return &descriptors{files: local, types: all.AsTypeResolver(), close: func() {}, reset: func() {}, services: func() ([]protoreflect.FullName, error) {
+		var services []protoreflect.FullName
+		files.RangeFiles(func(file protoreflect.FileDescriptor) bool {
+			for i := 0; i < file.Services().Len(); i++ {
+				services = append(services, file.Services().Get(i).FullName())
+			}
+			return true
+		})
+		return services, nil
+	}}, nil
 }
 
 func (e *Extension) credentials(options settings) (credentials.TransportCredentials, error) {

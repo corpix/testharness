@@ -109,7 +109,7 @@ func (s *settings) applyRPC(o Options) error {
 	}
 	s.waitForReady = ptr.Clone(o.WaitForReady)
 	if o.Headers != nil {
-		headers, err := decodeHeaders(*o.Headers)
+		headers, err := s.decodeHeaders(*o.Headers)
 		if err != nil {
 			return err
 		}
@@ -238,7 +238,7 @@ func headerKey(key string) (string, error) {
 	return key, nil
 }
 
-func decodeHeaders(input map[string][]string) (metadata.MD, error) {
+func (s *settings) decodeHeaders(input map[string][]string) (metadata.MD, error) {
 	output := make(metadata.MD, len(input))
 	for _, name := range slices.Sorted(maps.Keys(input)) {
 		key, err := headerKey(name)

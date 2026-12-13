@@ -11,6 +11,9 @@ import (
 	native "google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/reflect/protoregistry"
+
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testscript"
 )
 
 type connection struct {
@@ -92,6 +95,39 @@ func (c *connection) descriptors(ctx context.Context, options settings) *descrip
 		files: files, types: protoresolve.Combine(files, fallback).AsTypeResolver(), services: reflection.ListServices,
 		close: func() { cancel(); reflection.Reset() }, reset: reflection.Reset,
 	}
+}
+
+func (c *connection) newStream(parent context.Context, options settings, name string) (*stream, error) {
+	ctx, end := c.rpcContext(parent, options)
+	d := c.descriptors(ctx, options)
+	method, err := d.method(name)
+	if err != nil {
+		err = operationError(ctx, "resolve stream method", err)
+		end()
+		d.close()
+		return nil, err
+	}
+	if !method.IsStreamingClient() && !method.IsStreamingServer() {
+		end()
+		d.close()
+		return nil, testscript.Usage(errors.New("unary method requires grpc call"))
+	}
+	d.reset()
+	ctx, evidence := watchTrailers(ctx)
+	codec := &rpcCodec{descriptors: d}
+	client, err := c.client.NewStream(ctx, &native.StreamDesc{
+		ClientStreams: method.IsStreamingClient(), ServerStreams: method.IsStreamingServer(),
+	}, rpcPath(method), c.applicationOptions(options, codec)...)
+	if err != nil {
+		err = operationError(ctx, "open stream", err)
+		end()
+		d.close()
+		return nil, err
+	}
+	return &stream{
+		client: client, method: method, descriptors: d, evidence: evidence,
+		codec: codec, ctx: ctx, end: end, done: make(chan struct{}),
+	}, nil
 }
 
 type reflectionConnection struct {
