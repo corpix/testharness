@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +32,7 @@ func TestGRPCRPCs(t *testing.T) {
 	cfg, dir, env := grpcserver.RPCFixtures(t)
 	for _, name := range []string{"rpc", "streams", "descriptors"} {
 		t.Run(name, func(t *testing.T) {
-			runGRPCFixture(t, name, cfg, dir, nil, env)
+			runScriptFixture(t, grpcdata.Files, name+".txtar", cfg, dir, nil, env)
 		})
 	}
 }
@@ -40,12 +41,14 @@ func TestGRPCTransport(t *testing.T) {
 	files, env := grpcserver.TransportFixtures(t)
 	timeout := "5s"
 	cfg := client.Config{Defaults: client.Options{Timeout: &timeout}}
-	runGRPCFixture(t, "transport", cfg, t.TempDir(), files, env)
+	runScriptFixture(t, grpcdata.Files, "transport.txtar", cfg, t.TempDir(), files, env)
 }
 
-func runGRPCFixture(t *testing.T, name string, cfg client.Config, configDir string, files []txtar.File, env []string) {
+// runScriptFixture runs one embedded script against the packaged CLI with a
+// generated configuration file and environment.
+func runScriptFixture(t *testing.T, fixtures fs.FS, name string, cfg client.Config, configDir string, files []txtar.File, env []string) {
 	t.Helper()
-	data, err := grpcdata.Files.ReadFile(name + ".txtar")
+	data, err := fs.ReadFile(fixtures, name)
 	if err != nil {
 		t.Fatal(err)
 	}
