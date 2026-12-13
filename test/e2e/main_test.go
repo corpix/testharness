@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -61,16 +60,6 @@ func start(t *testing.T, args ...string) (*exec.Cmd, <-chan error) {
 		}
 	})
 	return cmd, done
-}
-
-// writeScript writes a script file and returns its path.
-func writeScript(t *testing.T, text string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "script.txtar")
-	if err := os.WriteFile(path, []byte(text), 0o666); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 // await polls until probe succeeds or the bound passes.

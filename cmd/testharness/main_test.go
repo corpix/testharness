@@ -69,7 +69,7 @@ func TestBinaryWorkdir(t *testing.T) {
 		return stderr.String()
 	}
 
-	script := writeScript(t, "mkdir marker\n")
+	script := test.WriteScript(t, "mkdir marker\n")
 	stderr := run("run", "--work", script)
 	prefix := "WORK="
 	if !strings.HasPrefix(stderr, prefix) {
@@ -80,7 +80,7 @@ func TestBinaryWorkdir(t *testing.T) {
 		t.Errorf("kept working directory %s: %v", work, err)
 	}
 
-	run("run", writeScript(t, "echo hi\n"))
+	run("run", test.WriteScript(t, "echo hi\n"))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -88,13 +88,4 @@ func TestBinaryWorkdir(t *testing.T) {
 	if len(entries) != 1 || filepath.Join(dir, entries[0].Name()) != work {
 		t.Errorf("temporary directories = %v; want only %s", entries, work)
 	}
-}
-
-func writeScript(t *testing.T, text string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "script.txtar")
-	if err := os.WriteFile(path, []byte(text), 0o666); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }

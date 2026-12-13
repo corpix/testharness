@@ -89,7 +89,7 @@ func TestNSSignalCancellation(t *testing.T) {
 	dir := t.TempDir()
 	pidPath := filepath.Join(dir, "pid")
 	// The child records its pid and replaces itself with sleep.
-	path := writeScript(t, "ns "+name+" exec sh -c 'echo $$ > "+pidPath+"; exec sleep 60'\n")
+	path := test.WriteScript(t, "ns "+name+" exec sh -c 'echo $$ > "+pidPath+"; exec sleep 60'\n")
 	cmd, done := start(t, harness, "run", path)
 	var pid []byte
 	await(t, 20*time.Second, func() bool {

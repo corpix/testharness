@@ -51,7 +51,7 @@ func runGRPCFixture(t *testing.T, name string, cfg client.Config, configDir stri
 	}
 	archive := txtar.Parse(data)
 	archive.Files = append(archive.Files, files...)
-	script := writeScript(t, string(txtar.Format(archive)))
+	script := test.WriteScript(t, string(txtar.Format(archive)))
 	config := filepath.Join(configDir, name+".yaml")
 	data, err = yaml.Marshal(struct {
 		GRPC client.Config `yaml:"grpc"`
@@ -79,7 +79,7 @@ func TestGRPCSignalCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := writeScript(t, string(source))
+	script := test.WriteScript(t, string(source))
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, harness, "run", "-v", script)
@@ -130,7 +130,7 @@ func TestGRPCNamespaceReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := writeScript(t, string(source))
+	script := test.WriteScript(t, string(source))
 	gate := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
