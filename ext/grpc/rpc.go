@@ -24,19 +24,6 @@ import (
 	"git.tatikoma.dev/corpix/testscript"
 )
 
-func (e *Extension) connectionCommands(bound *connection) commands {
-	prefix := ""
-	if bound == nil {
-		prefix = "*CONN "
-	}
-	return commands{
-		"call":     command("invoke a unary RPC", prefix+"METHOD [OPTIONS]", testscript.Both(call(bound))),
-		"stream":   command("open a streaming RPC", prefix+"METHOD [OPTIONS]", testscript.Both(openStream(bound))),
-		"list":     command("list services or methods", prefix+"[SERVICE]", testscript.Handlers{Foreground: introspect(bound, false)}),
-		"describe": command("print a protobuf descriptor", prefix+"SYMBOL", testscript.Handlers{Foreground: introspect(bound, true)}),
-	}
-}
-
 func call(bound *connection) testscript.Handler {
 	return func(inv *testscript.Invocation) (testscript.Task, error) {
 		conn, args, err := resource(inv, bound)
