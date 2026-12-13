@@ -1,0 +1,39 @@
+# Extract a value through jq and reuse it as an ordinary variable:
+# command output → jq → capture → variable expansion. Capture preserves the
+# captured stdout, so it is still assertable afterwards.
+exec cat response.json
+jq -r '.id'
+capture ID
+stdout '^peer-123$'
+
+jq -ne --arg id $ID '$id == "peer-123"'
+stdout '^true$'
+
+# Capturing and reusing compact JSON.
+exec cat response.json
+jq -c '.peers'
+capture PEERS
+
+jq -ne --argjson peers $PEERS '$peers | length == 2'
+stdout '^true$'
+
+# Capturing stderr from structured diagnostics leaves the stdout flow intact.
+exec sh -c 'echo "{\"error\":\"boom\"}" >&2'
+capture --stderr DIAG
+
+exec cat response.json
+jq -e '.id == "peer-123"'
+stdout '^true$'
+
+jq -n --argjson diag $DIAG '$diag.error == "boom"'
+stdout '^true$'
+
+# Capturing a collected background result.
+jq -nc '{"peers":["peer-1","peer-2"]}' &job
+wait *job
+capture PEERS_BG
+
+jq -ne --argjson peers $PEERS_BG '$peers.peers | length == 2'
+stdout '^true$'
+-- response.json --
+{"id":"peer-123","peers":["peer-1","peer-2"]}

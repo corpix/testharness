@@ -1,0 +1,34 @@
+# Extract a value from a gRPC response and use it to construct a subsequent
+# request: jq builds the JSON safely instead of textual interpolation.
+with grpc connect $TCP do
+    call fixture.Service/Get --data '{"value":"probe"}'
+    jq -r '.value'
+    capture VALUE
+    stdout '^probe$'
+
+    jq -nc --arg value $VALUE '{value:$value}'
+    capture REQUEST
+
+    call fixture.Service/Get --data $REQUEST
+    jq -e '.value == "probe"'
+    stdout '^true$'
+
+    # Structured diagnostics from a rejected call capture to a variable.
+    call fixture.Service/Reject --expect-code NotFound --show-status
+    capture --stderr STATUS
+
+    jq -ne --argjson status $STATUS '$status.status.code == "NotFound"'
+    stdout '^true$'
+end
+
+# A collected background result captures like a foreground one.
+grpc connect $TCP &conn
+grpc call *conn fixture.Service/Get --data '{"value":"bg"}' &get
+wait *get
+jq -r '.value'
+capture BACKGROUND
+cancel *conn
+wait *conn
+
+jq -ne --arg v $BACKGROUND '$v == "bg"'
+stdout '^true$'
