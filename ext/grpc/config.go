@@ -7,12 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/grpc/metadata"
-
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness/internal/config"
 	"git.tatikoma.dev/corpix/testharness/internal/path"
 	"git.tatikoma.dev/corpix/testharness/internal/ptr"
+	"google.golang.org/grpc/metadata"
 )
 
 // Config contains the defaults and exact endpoint keys available to scripts.

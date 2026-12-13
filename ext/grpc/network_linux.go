@@ -5,9 +5,8 @@ package grpc
 import (
 	"runtime"
 
-	"golang.org/x/sys/unix"
-
 	atlasnet "git.tatikoma.dev/corpix/atlas/net"
+	"golang.org/x/sys/unix"
 )
 
 type namespaceHandle = atlasnet.NsHandle

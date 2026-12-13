@@ -16,9 +16,9 @@ package jq
 import (
 	"os"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"github.com/itchyny/gojq"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
 )
 

@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/tools/txtar"
-
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/ext"
@@ -19,6 +17,8 @@ import (
 	"git.tatikoma.dev/corpix/testharness/ext/jq"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	jqdata "git.tatikoma.dev/corpix/testharness/test/data/jq"
+	"golang.org/x/tools/txtar"
+
 	"git.tatikoma.dev/corpix/testscript"
 )
 

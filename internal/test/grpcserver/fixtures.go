@@ -17,14 +17,13 @@ import (
 	"testing"
 	"time"
 
+	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"golang.org/x/tools/txtar"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/types/descriptorpb"
-
-	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 )
 
 func listen(t testing.TB, network, address string) net.Listener {

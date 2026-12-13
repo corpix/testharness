@@ -1,9 +1,9 @@
 package testharness
 
 import (
+	"git.tatikoma.dev/corpix/testharness/ext"
 	"golang.org/x/tools/txtar"
 
-	"git.tatikoma.dev/corpix/testharness/ext"
 	"git.tatikoma.dev/corpix/testscript"
 )
 

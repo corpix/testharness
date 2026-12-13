@@ -5,13 +5,13 @@ import (
 	"slices"
 	"sync"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"github.com/jhump/protoreflect/v2/grpcreflect"
 	"github.com/jhump/protoreflect/v2/protoresolve"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
 )
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"github.com/bufbuild/protocompile"
 	"github.com/jhump/protoreflect/v2/protoresolve"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -18,7 +19,6 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
 
 	// Reflection can omit dependencies that are standard protobuf imports.

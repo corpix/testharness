@@ -5,9 +5,8 @@ package ns
 import (
 	"path/filepath"
 
-	"github.com/vishvananda/netns"
-
 	"git.tatikoma.dev/corpix/atlas/net"
+	"github.com/vishvananda/netns"
 )
 
 // defaultEnter enters the named namespace below dir through atlas/net: the

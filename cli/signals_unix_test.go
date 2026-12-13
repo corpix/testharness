@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"git.tatikoma.dev/corpix/testharness"
+
 	"git.tatikoma.dev/corpix/testscript"
 )
 

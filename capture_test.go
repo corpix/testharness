@@ -10,13 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/tools/txtar"
-
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/ext"
 	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	capturedata "git.tatikoma.dev/corpix/testharness/test/data/capture"
+	"golang.org/x/tools/txtar"
 )
 
 // captureFixture parses one embedded capture fixture archive.

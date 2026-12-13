@@ -14,14 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-	"golang.org/x/tools/txtar"
-
 	client "git.tatikoma.dev/corpix/testharness/ext/grpc"
 	"git.tatikoma.dev/corpix/testharness/internal/test"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	e2edata "git.tatikoma.dev/corpix/testharness/test/data/e2e"
 	grpcdata "git.tatikoma.dev/corpix/testharness/test/data/grpc"
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/tools/txtar"
 )
 
 func TestGRPCConfig(t *testing.T) {

@@ -3,10 +3,9 @@ package testharness
 import (
 	"reflect"
 
-	"github.com/creasty/defaults"
-
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness/ext"
+	"github.com/creasty/defaults"
 )
 
 // Config is the standard distribution's extension configuration.

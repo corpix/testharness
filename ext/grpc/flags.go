@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"google.golang.org/grpc/codes"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
 )
 

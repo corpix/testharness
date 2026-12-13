@@ -12,6 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
+	"git.tatikoma.dev/corpix/testharness/internal/config"
+	"git.tatikoma.dev/corpix/testharness/internal/ptr"
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/wellknownimports"
 	"github.com/jhump/protoreflect/v2/protoprint"
@@ -27,9 +30,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	"git.tatikoma.dev/corpix/atlas/errors"
-	"git.tatikoma.dev/corpix/testharness/internal/config"
-	"git.tatikoma.dev/corpix/testharness/internal/ptr"
 	"git.tatikoma.dev/corpix/testscript"
 )
 

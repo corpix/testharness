@@ -9,10 +9,9 @@ import (
 	"syscall"
 	"testing"
 
-	urfave "github.com/urfave/cli/v3"
-
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
+	urfave "github.com/urfave/cli/v3"
 )
 
 func TestStatusMapping(t *testing.T) {

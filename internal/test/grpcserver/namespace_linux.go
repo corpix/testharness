@@ -9,11 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	atlasnet "git.tatikoma.dev/corpix/atlas/net"
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
 	"golang.org/x/net/dns/dnsmessage"
-
-	atlasnet "git.tatikoma.dev/corpix/atlas/net"
 )
 
 // NamespaceServers binds a service, an abstract socket and a DNS server

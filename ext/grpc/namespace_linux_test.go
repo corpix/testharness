@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/tools/txtar"
-
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/internal/test/grpcserver"
 	"git.tatikoma.dev/corpix/testharness/internal/test/namespace"
+	"golang.org/x/tools/txtar"
+
 	"git.tatikoma.dev/corpix/testscript"
 )
 

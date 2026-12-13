@@ -10,11 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testharness"
 	"git.tatikoma.dev/corpix/testharness/cli"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestConfigSelection(t *testing.T) {

@@ -5,11 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/resolver"
-
-	"git.tatikoma.dev/corpix/atlas/errors"
 )
 
 // Option configures an [Extension].

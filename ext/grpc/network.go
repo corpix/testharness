@@ -11,11 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"git.tatikoma.dev/corpix/atlas/errors"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/resolver"
-
-	"git.tatikoma.dev/corpix/atlas/errors"
 )
 
 type namespaceNetwork struct {
