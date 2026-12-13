@@ -1,7 +1,9 @@
 package grpc
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,14 +11,14 @@ import (
 
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/wellknownimports"
-	"github.com/jhump/protoreflect/v2/grpcreflect"
 	"github.com/jhump/protoreflect/v2/protoprint"
 	"github.com/jhump/protoreflect/v2/protoresolve"
-	native "google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
 	"git.tatikoma.dev/corpix/testscript"
@@ -175,29 +177,6 @@ func relativeTo(root, path string) (string, bool) {
 	return rel, err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-type reflectionConnection struct {
-	*native.ClientConn
-	options []native.CallOption
-}
-
-func (c reflectionConnection) NewStream(ctx context.Context, desc *native.StreamDesc, method string, opts ...native.CallOption) (native.ClientStream, error) {
-	return c.ClientConn.NewStream(ctx, desc, method, append(slices.Clone(c.options), opts...)...)
-}
-
-func (c *connection) descriptors(ctx context.Context, options settings) *descriptors {
-	if c.local != nil {
-		return c.local
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	fallback := protoresolve.ResolverFromPool(protoregistry.GlobalFiles)
-	reflection := grpcreflect.NewClientAuto(ctx, reflectionConnection{c.client, c.optionsFor(options)}, grpcreflect.WithFallbackResolvers(protoregistry.GlobalFiles, protoregistry.GlobalTypes))
-	files := reflection.AsResolver()
-	return &descriptors{
-		files: files, types: protoresolve.Combine(files, fallback).AsTypeResolver(), services: reflection.ListServices,
-		close: func() { cancel(); reflection.Reset() }, reset: reflection.Reset,
-	}
-}
-
 func methodName(raw string) (protoreflect.FullName, protoreflect.Name, error) {
 	service, method, ok := strings.Cut(strings.TrimPrefix(raw, "/"), "/")
 	if !ok || !protoreflect.FullName(service).IsValid() || !protoreflect.Name(method).IsValid() {
@@ -232,6 +211,36 @@ func (d *descriptors) method(raw string) (protoreflect.MethodDescriptor, error) 
 		return nil, errors.Errorf("method %s/%s not found", serviceName, name)
 	}
 	return method, nil
+}
+
+func (d *descriptors) request(ctx context.Context, method protoreflect.MethodDescriptor, data []byte) (*dynamicpb.Message, error) {
+	msg := dynamicpb.NewMessage(method.Input())
+	unmarshal := protojson.UnmarshalOptions{Resolver: d.types}
+	if data != nil {
+		if err := unmarshal.Unmarshal(data, msg); err != nil {
+			return nil, operationError(ctx, "decode request JSON", err)
+		}
+	}
+	if err := proto.CheckInitialized(msg); err != nil {
+		return nil, operationError(ctx, "initialize request", err)
+	}
+	return msg, nil
+}
+
+func (d *descriptors) response(msg proto.Message) (string, error) {
+	marshal := protojson.MarshalOptions{Resolver: d.types}
+	data, err := marshal.Marshal(msg)
+	if err != nil {
+		return "", err
+	}
+	// protojson may vary binary whitespace. Compact gives scripts stable
+	// spacing without changing protobuf's JSON encoding rules.
+	var output bytes.Buffer
+	if err := json.Compact(&output, data); err != nil {
+		return "", err
+	}
+	output.WriteByte('\n')
+	return output.String(), nil
 }
 
 func introspect(bound *connection, describe bool) testscript.Handler {

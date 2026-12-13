@@ -1,9 +1,7 @@
 package grpc
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -15,7 +13,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
@@ -89,36 +86,6 @@ func call(bound *connection) testscript.Handler {
 	}
 }
 
-func (d *descriptors) request(ctx context.Context, method protoreflect.MethodDescriptor, data []byte) (*dynamicpb.Message, error) {
-	msg := dynamicpb.NewMessage(method.Input())
-	unmarshal := protojson.UnmarshalOptions{Resolver: d.types}
-	if data != nil {
-		if err := unmarshal.Unmarshal(data, msg); err != nil {
-			return nil, operationError(ctx, "decode request JSON", err)
-		}
-	}
-	if err := proto.CheckInitialized(msg); err != nil {
-		return nil, operationError(ctx, "initialize request", err)
-	}
-	return msg, nil
-}
-
-func (d *descriptors) response(msg proto.Message) (string, error) {
-	marshal := protojson.MarshalOptions{Resolver: d.types}
-	data, err := marshal.Marshal(msg)
-	if err != nil {
-		return "", err
-	}
-	// protojson may vary binary whitespace. Compact gives scripts stable
-	// spacing without changing protobuf's JSON encoding rules.
-	var output bytes.Buffer
-	if err := json.Compact(&output, data); err != nil {
-		return "", err
-	}
-	output.WriteByte('\n')
-	return output.String(), nil
-}
-
 func rpcPath(method protoreflect.MethodDescriptor) string {
 	return "/" + string(method.Parent().FullName()) + "/" + string(method.Name())
 }
@@ -187,17 +154,6 @@ func (codec *rpcCodec) Unmarshal(data mem.BufferSlice, msg any) error {
 		return codec.decodeErr
 	}
 	return encoding.GetCodecV2("proto").Unmarshal(data, msg)
-}
-
-func (c *connection) applicationOptions(options settings, codec *rpcCodec) []native.CallOption {
-	calls := append([]native.CallOption{native.ForceCodecV2(codec)}, c.optionsFor(options)...)
-	if options.maxRecv != 0 {
-		calls = append(calls, native.MaxCallRecvMsgSize(int(options.maxRecv)))
-	}
-	if options.maxSend != 0 {
-		calls = append(calls, native.MaxCallSendMsgSize(int(options.maxSend)))
-	}
-	return calls
 }
 
 func rpcResult(ctx context.Context, evidence *trailerEvidence, codec *rpcCodec, err error) (*status.Status, error) {
