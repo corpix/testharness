@@ -121,6 +121,62 @@ task that runs in its own goroutine does not and must capture and enter the
 namespace itself. See the [ns package documentation](ext/ns/ns.go) for the
 full contract.
 
+## The jq command
+
+`jq` evaluates jq filters over JSON values and returns every result through
+the normal capture, so structured assertions compose with `exec`, `grpc`, and
+other `jq` commands. Without an explicit source it consumes the captured
+stdout the previous command left behind — or the captured stderr under
+`--stderr` — and its results become the new captured stdout:
+
+```text
+exec ip -j addr show
+jq -e 'any(.[]; .ifname == "lo")'
+
+with grpc connect master do
+    call example.v1.Master/GetPeer --expect-code NotFound --show-status
+    jq --stderr -e '.status.code == "NotFound"'
+end
+
+jq -nc '{"interfaces":[{"name":"eth0","mtu":1500}]}'
+jq -c '.interfaces[] | select(.name == "eth0")'
+```
+
+Options follow the jq command: `-e` (`--exit-status`) asserts the final
+result with jq truthiness — false, null, and no result fail, while zero, the
+empty string, and empty containers succeed; `-r` (`--raw-output`) writes
+strings without JSON encoding; `-c` (`--compact-output`) omits pretty
+printing; `-s` (`--slurp`) combines all input values into one array; `-n`
+(`--null-input`) evaluates the filter exactly once with null and does not
+consume captured output; `-R` (`--raw-input`) reads lines as text, and `-Rs`
+reads the whole input as one string; `-f` (`--from-file`) reads the filter
+from a file, replacing the positional filter. `--arg NAME VALUE` binds a
+string, `--argjson NAME JSON` a JSON value, `--slurpfile NAME FILE` an array
+of the file's JSON values, and `--rawfile NAME FILE` the file contents as one
+string. Combined short options (`-ne`), `--name=value` for `--from-file`, and
+the `--` terminator work as usual.
+
+Input files are read when the command starts; `-` names the captured stdout
+in the file list, at most one `-` is allowed, and the process's stdin is
+never read. Background statements bind their initiation: a later command that
+changes captured output, files, or the working directory does not affect a
+started `jq`, and `wait` collects its output. `cancel` interrupts the
+evaluation itself. Numbers keep their input precision, including large
+integers, and `input`/`inputs` consume the remaining values of the same
+input sequence the command reads.
+
+Invalid options, filters, and variable bindings are usage errors; unreadable
+files, malformed JSON, and evaluation errors are operation failures. Filters
+evaluate through [gojq](https://github.com/itchyny/gojq). Known differences
+from the jq command: jq modules and process environment access (`env` and
+`$ENV` are always empty) are unavailable, as are the `debug`, `stderr`,
+`input_filename`, and `$ARGS` built-ins; object keys are sorted on output;
+an input error reached through `input` or `inputs` is an ordinary catchable
+error, so `try inputs catch .` can swallow a malformed source; raw input
+joins consecutive files without a separator; `halt` and `halt_error` codes
+are reported in the failure diagnostic rather than normalized the way the
+gojq CLI normalizes them.
+
 ## Building a distribution
 
 The library core — the configured application, script execution, and
