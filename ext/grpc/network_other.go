@@ -2,21 +2,18 @@
 
 package grpc
 
-import (
-	native "google.golang.org/grpc"
-	"google.golang.org/grpc/resolver"
-)
+import "git.tatikoma.dev/corpix/atlas/errors"
 
-type namespaceNetwork struct{}
+type namespaceHandle int
+
+var errNamespaceUnsupported = errors.New("network namespaces require Linux")
 
 func captureNetwork() (*namespaceNetwork, error) { return nil, nil }
-func (*namespaceNetwork) stop()                  {}
-func (*namespaceNetwork) close() error           { return nil }
 
-func (*namespaceNetwork) validateTarget(string, []resolver.Builder) error { return nil }
+func closeNamespace(*namespaceHandle) error { return errNamespaceUnsupported }
 
-func (*namespaceNetwork) builders(builders []resolver.Builder) []resolver.Builder { return builders }
-
-func (*namespaceNetwork) socketDialer(options []native.DialOption) []native.DialOption {
-	return options
+func duplicateNamespace(namespaceHandle) (namespaceHandle, error) {
+	return -1, errNamespaceUnsupported
 }
+
+func withNamespace(namespaceHandle, func() error) error { return errNamespaceUnsupported }
