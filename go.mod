@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	git.tatikoma.dev/corpix/atlas v0.0.0-20261209161352-30aed59596a6
-	git.tatikoma.dev/corpix/testscript v0.0.0-20261212193619-7532c14204a9
+	git.tatikoma.dev/corpix/testscript v0.0.0-20261213193451-0b799f2f22ef
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/creasty/defaults v1.8.0
 	github.com/fatih/color v1.19.0

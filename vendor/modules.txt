@@ -2,10 +2,11 @@
 ## explicit; go 1.26.0
 git.tatikoma.dev/corpix/atlas/errors
 git.tatikoma.dev/corpix/atlas/net
-# git.tatikoma.dev/corpix/testscript v0.0.0-20261212193619-7532c14204a9
+# git.tatikoma.dev/corpix/testscript v0.0.0-20261213193451-0b799f2f22ef
 ## explicit; go 1.27.0
 git.tatikoma.dev/corpix/testscript
 git.tatikoma.dev/corpix/testscript/internal/diff
+git.tatikoma.dev/corpix/testscript/internal/errtree
 # github.com/bufbuild/protocompile v0.14.1
 ## explicit; go 1.21
 github.com/bufbuild/protocompile
