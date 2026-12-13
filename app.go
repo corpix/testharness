@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 
 	"git.tatikoma.dev/corpix/atlas/errors"
@@ -154,7 +155,7 @@ func (a *App) RunScript(ctx context.Context, run *Run) (Execution, error) {
 			if run.FailuresOnly && closeErr != nil {
 				var logErr error
 				defer func() { closeErr = stderrors.Join(closeErr, logErr) }()
-				runPhase(&logErr, name, "teardown transcript", func() error {
+				a.runPhase(&logErr, name, "teardown transcript", func() error {
 					_, err := closeLog.WriteTo(log)
 					return err
 				})
@@ -165,9 +166,9 @@ func (a *App) RunScript(ctx context.Context, run *Run) (Execution, error) {
 			if run.FailuresOnly {
 				writer = &closeLog
 			}
-			runPhase(&closeErr, name, "teardown", func() error { return state.CloseAndWait(writer) })
+			a.runPhase(&closeErr, name, "teardown", func() error { return state.CloseAndWait(writer) })
 		}()
-		runPhase(&scriptErr, name, "execution", func() (err error) {
+		a.runPhase(&scriptErr, name, "execution", func() (err error) {
 			if err := state.Setenv("WORK", workdir); err != nil {
 				return errors.Errorf("%s: %w", name, err)
 			}
@@ -181,4 +182,14 @@ func (a *App) RunScript(ctx context.Context, run *Run) (Execution, error) {
 	}()
 	err = <-done
 	return execution, err
+}
+
+func (a *App) runPhase(result *error, name, phase string, fn func() error) {
+	*result = errors.Errorf("%s: %s goroutine exited without returning", name, phase)
+	defer func() {
+		if r := recover(); r != nil {
+			*result = errors.Errorf("%s: %s panic: %v\n%s", name, phase, r, debug.Stack())
+		}
+	}()
+	*result = fn()
 }

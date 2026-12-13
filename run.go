@@ -1,11 +1,6 @@
 package testharness
 
-import (
-	"io"
-	"runtime/debug"
-
-	"git.tatikoma.dev/corpix/atlas/errors"
-)
+import "io"
 
 // A Run describes one script execution.
 type Run struct {
@@ -29,14 +24,4 @@ type Run struct {
 
 	// FailuresOnly omits the transcript of successful sections and teardown.
 	FailuresOnly bool
-}
-
-func runPhase(result *error, name, phase string, fn func() error) {
-	*result = errors.Errorf("%s: %s goroutine exited without returning", name, phase)
-	defer func() {
-		if r := recover(); r != nil {
-			*result = errors.Errorf("%s: %s panic: %v\n%s", name, phase, r, debug.Stack())
-		}
-	}()
-	*result = fn()
 }
