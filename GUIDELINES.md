@@ -9,6 +9,8 @@ No AI attribution in commits, comments, files, or reports.
 - Wire concrete components at their composition boundary. Other callers pass
   shared inputs through the owning API and leave component-specific decisions
   to the component.
+- Define all methods of a type in one source file, including methods with
+  value and pointer receivers.
 - Commit focused changes with a `<subsystem>: <what changed>` subject.
   Subsystems: `app:` for the library core — the application, script
   execution and configuration types, `cli:` for the process surface —
