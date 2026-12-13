@@ -51,7 +51,7 @@ func (e *Extension) command() testscript.Cmd {
 			"Evaluates FILTER once per input value and emits each result as JSON on stdout, replacing the captured stdout. Without input files or --stderr the current captured stdout is the input; --stderr selects the captured stderr instead.",
 			"-e (--exit-status) asserts the final result with jq truthiness: false, null, and no result fail, while zero, the empty string, and empty containers succeed. -r (--raw-output) writes strings without JSON encoding. -c (--compact-output) omits pretty printing. -s (--slurp) combines all input values into one array. -n (--null-input) evaluates the filter exactly once with null and does not consume captured output. -R (--raw-input) reads each line as text; -Rs reads the whole input as one string. -f (--from-file) reads the filter from a file, replacing the positional filter.",
 			"--arg NAME VALUE binds a string, --argjson NAME JSON a JSON value, --slurpfile NAME FILE an array of the file's JSON values, and --rawfile NAME FILE the file contents as one string. Names must be unique and valid; the process environment is never exposed: env and $ENV are always empty.",
-			"Input files are ordinary files read when the command starts; - names the captured stdout, at most one - is allowed, and the process's stdin is never read. Background execution uses the snapshotted input: later commands that change captured output, files, or the working directory do not affect a started jq.",
+			"Input files are ordinary regular files read when the command starts; - names the captured stdout, at most one - is allowed, and the process's stdin is never read. Named pipes, devices, sockets, and directories are rejected before being opened, so a special file cannot block the interpreter. Background execution uses the snapshotted input: later commands that change captured output, files, or the working directory do not affect a started jq.",
 			"Numbers keep their input precision, including large integers. input and inputs consume the remaining values of the same input sequence the command itself reads. halt stops the command successfully; halt_error writes its value to stderr and fails the command unless its exit code is zero.",
 			"Invalid options, filters, and variable bindings are usage errors; unreadable files, malformed JSON, and evaluation errors are operation failures. Filters evaluate through github.com/itchyny/gojq: jq modules, environment access, and the debug, stderr, input_filename, and $ARGS built-ins are not available.",
 		},
@@ -69,9 +69,9 @@ func (e *Extension) run(inv *testscript.Invocation) (testscript.Task, error) {
 		return nil, testscript.Usage(err)
 	}
 	if opts.hasFromFile {
-		data, err := os.ReadFile(inv.State.Path(opts.fromFile))
+		data, err := e.readRegularFile(inv.State, opts.fromFile, "filter file")
 		if err != nil {
-			return nil, testscript.OperationFailed(errors.Wrapf(err, "read filter file %s", opts.fromFile))
+			return nil, err
 		}
 		opts.filterFile, opts.filter = opts.fromFile, string(data)
 	}
@@ -80,9 +80,9 @@ func (e *Extension) run(inv *testscript.Invocation) (testscript.Task, error) {
 		if binding.kind != "slurpfile" && binding.kind != "rawfile" {
 			continue
 		}
-		data, err := os.ReadFile(inv.State.Path(binding.value))
+		data, err := e.readRegularFile(inv.State, binding.value, binding.kind)
 		if err != nil {
-			return nil, testscript.OperationFailed(errors.Wrapf(err, "read %s file %s", binding.kind, binding.value))
+			return nil, err
 		}
 		binding.data = data
 	}
@@ -128,9 +128,9 @@ func (e *Extension) snapshot(inv *testscript.Invocation, opts *options) (*inputS
 		if name == "-" {
 			data = []byte(inv.State.Stdout())
 		} else {
-			read, err := os.ReadFile(inv.State.Path(name))
+			read, err := e.readRegularFile(inv.State, name, "input file")
 			if err != nil {
-				return nil, testscript.OperationFailed(errors.Wrapf(err, "read input file %s", name))
+				return nil, err
 			}
 			data = read
 		}
@@ -140,6 +140,27 @@ func (e *Extension) snapshot(inv *testscript.Invocation, opts *options) (*inputS
 		input.sources = append(input.sources, namedBytes{name: "<stderr>", data: []byte(inv.State.Stderr())})
 	}
 	return input, nil
+}
+
+// readRegularFile reads one ordinary file. Named pipes, devices, sockets, and
+// directories are outside the input contract: they are rejected as a usage
+// failure after the stat and before the open, so a special file a writer
+// would only satisfy later cannot block the interpreter during synchronous
+// initiation. A missing or unreadable file stays an operation failure.
+func (e *Extension) readRegularFile(state *testscript.State, name, what string) ([]byte, error) {
+	path := state.Path(name)
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, testscript.OperationFailed(errors.Wrapf(err, "read %s %s", what, name))
+	}
+	if !info.Mode().IsRegular() {
+		return nil, testscript.Usage(errors.Errorf("%s %q is not a regular file", what, name))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, testscript.OperationFailed(errors.Wrapf(err, "read %s %s", what, name))
+	}
+	return data, nil
 }
 
 // filterError names the filter source in a parse or compilation diagnostic.

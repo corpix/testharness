@@ -156,14 +156,16 @@ of the file's JSON values, and `--rawfile NAME FILE` the file contents as one
 string. Combined short options (`-ne`), `--name=value` for `--from-file`, and
 the `--` terminator work as usual.
 
-Input files are read when the command starts; `-` names the captured stdout
-in the file list, at most one `-` is allowed, and the process's stdin is
-never read. Background statements bind their initiation: a later command that
-changes captured output, files, or the working directory does not affect a
-started `jq`, and `wait` collects its output. `cancel` interrupts the
-evaluation itself. Numbers keep their input precision, including large
-integers, and `input`/`inputs` consume the remaining values of the same
-input sequence the command reads.
+Input files must be ordinary regular files and are read when the command
+starts; named pipes, devices, sockets, and directories are rejected before
+being opened, so a special file cannot block the interpreter. `-` names the
+captured stdout in the file list, at most one `-` is allowed, and the
+process's stdin is never read. Background statements bind their initiation: a
+later command that changes captured output, files, or the working directory
+does not affect a started `jq`, and `wait` collects its output. `cancel`
+interrupts the evaluation itself. Numbers keep their input precision,
+including large integers, and `input`/`inputs` consume the remaining values
+of the same input sequence the command reads.
 
 Invalid options, filters, and variable bindings are usage errors; unreadable
 files, malformed JSON, and evaluation errors are operation failures. Filters

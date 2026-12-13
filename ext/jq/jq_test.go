@@ -5,6 +5,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -196,6 +197,48 @@ func TestJQLongRawLine(t *testing.T) {
 	log, err := execute(t, app, archive)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log)
+	}
+}
+
+// TestJQRejectsNonRegularFiles pins the regular-file input contract: filter
+// files, variable files, and input files must be ordinary files. A writer-less
+// FIFO would block an open forever, so the rejection must happen at the stat,
+// before any open — the watchdog fails fast if a regression blocks again.
+func TestJQRejectsNonRegularFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mkfifo has no Windows equivalent")
+	}
+	app := appFor(t)
+	for _, tc := range []struct{ name, script string }{
+		{"input file", "exec mkfifo pipe.fifo\njq '.' pipe.fifo\n"},
+		{"filter file", "exec mkfifo filter.jq\njq -n -f filter.jq\n"},
+		{"rawfile", "exec mkfifo raw.txt\njq -n --rawfile v raw.txt '.'\n"},
+		{"slurpfile", "exec mkfifo vals.json\njq -n --slurpfile v vals.json '.'\n"},
+		{"device", "jq '.' /dev/null\n"},
+		{"directory", "mkdir sub\njq '.' sub\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			type outcome struct {
+				log string
+				err error
+			}
+			done := make(chan outcome, 1)
+			go func() {
+				log, err := execute(t, app, &testharness.Archive{Comment: []byte(tc.script)})
+				done <- outcome{log, err}
+			}()
+			select {
+			case got := <-done:
+				if got.err == nil || !errors.Is(got.err, testscript.ErrUsage) {
+					t.Fatalf("error = %v; want a terminal usage failure\n%s", got.err, got.log)
+				}
+				if !strings.Contains(got.err.Error(), "is not a regular file") {
+					t.Errorf("error = %v; want the regular-file diagnostic", got.err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("jq initiation blocked on a non-regular file instead of rejecting it")
+			}
+		})
 	}
 }
 
