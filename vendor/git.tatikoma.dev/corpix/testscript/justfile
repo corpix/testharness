@@ -18,7 +18,8 @@ vet:
   go vet ./...
 
 fmt:
-  gofmt -l -w .
+  betteralign -fix $(go list ./...)
+  treefmt
 
 # grammar workflows (tree-sitter directory). Every grammar command runs
 # under GOMEMLIMIT=1GiB and a 4GiB address-space cap: the parser build

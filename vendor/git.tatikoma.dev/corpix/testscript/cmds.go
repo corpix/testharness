@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,10 +36,14 @@ func DefaultCmds() map[string]Cmd {
 		"cp":      Cp(),
 		"echo":    Echo(),
 		"env":     Env(),
-		"exec":    Exec(func(cmd *exec.Cmd) error { return cmd.Process.Signal(os.Interrupt) }, 100*time.Millisecond), // arbitrary grace period
+		"exec": Exec(
+			func(cmd *exec.Cmd) error { return cmd.Process.Signal(os.Interrupt) },
+			100*time.Millisecond,
+		), // arbitrary grace period
 		"exists":  Exists(),
 		"grep":    Grep(),
 		"help":    Help(),
+		"iter":    Iter(),
 		"mkdir":   Mkdir(),
 		"mv":      Mv(),
 		"rm":      Rm(),
@@ -63,8 +69,8 @@ func Command(usage CmdUsage, handlers Handlers) Cmd {
 
 // A funcCmd implements Cmd using a function value.
 type funcCmd struct {
-	usage    CmdUsage
 	handlers Handlers
+	usage    CmdUsage
 }
 
 func (c *funcCmd) Handlers() Handlers { return c.handlers }
@@ -80,6 +86,24 @@ func firstNonFlag(rawArgs ...string) []int {
 		}
 		if arg == "--" {
 			return []int{i + 1}
+		}
+	}
+	return nil
+}
+
+// validateEnvName rejects names the built-in commands may not assign to:
+// the ordinary environment-variable rules, which also keeps the ':' and '/'
+// pseudo-variables out of reach.
+func validateEnvName(name string) error {
+	if name == "" {
+		return Usage(errors.New("empty variable name"))
+	}
+	for i, r := range name {
+		switch {
+		case r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
+		case i > 0 && r >= '0' && r <= '9':
+		default:
+			return Usage(fmt.Errorf("invalid variable name %q", name))
 		}
 	}
 	return nil
@@ -128,16 +152,8 @@ func Capture() Cmd {
 				return ErrUsage
 			}
 			name := args[0]
-			if name == "" {
-				return Usage(errors.New("empty variable name"))
-			}
-			for i, r := range name {
-				switch {
-				case r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
-				case i > 0 && r >= '0' && r <= '9':
-				default:
-					return Usage(fmt.Errorf("invalid variable name %q", name))
-				}
+			if err := validateEnvName(name); err != nil {
+				return err
 			}
 			value := inv.State.Stdout()
 			if stderr {
@@ -353,18 +369,18 @@ func Cp() Cmd {
 				case "stdout":
 					src = arg
 					data = []byte(s.Stdout())
-					mode = 0666
+					mode = 0o666
 				case "stderr":
 					src = arg
 					data = []byte(s.Stderr())
-					mode = 0666
+					mode = 0o666
 				default:
 					src = s.Path(arg)
 					info, err := os.Stat(src)
 					if err != nil {
 						return nil, OperationFailed(err)
 					}
-					mode = info.Mode() & 0777
+					mode = info.Mode() & 0o777
 					data, err = os.ReadFile(src)
 					if err != nil {
 						return nil, OperationFailed(err)
@@ -496,10 +512,10 @@ func Exec(cancel func(*exec.Cmd) error, waitDelay time.Duration) Cmd {
 // subprocess describes one program execution: the resolved name and path,
 // the argument list, and the cancellation policy.
 type subprocess struct {
+	cancel    func(*exec.Cmd) error
 	name      string
 	path      string
 	args      []string
-	cancel    func(*exec.Cmd) error
 	waitDelay time.Duration
 }
 
@@ -575,10 +591,10 @@ func Exists() Cmd {
 				if err != nil {
 					return nil, Assertion(err)
 				}
-				if readonly && info.Mode()&0222 != 0 {
+				if readonly && info.Mode()&0o222 != 0 {
 					return nil, Assertion(fmt.Errorf("%s exists but is writable", file))
 				}
-				if exec && runtime.GOOS != "windows" && info.Mode()&0111 == 0 {
+				if exec && runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
 					return nil, Assertion(fmt.Errorf("%s exists but is not executable", file))
 				}
 			}
@@ -755,6 +771,160 @@ func Help() Cmd {
 		}})
 }
 
+// Iter runs a block once per value produced by an iteration source.
+//
+//	iter values NAME [VALUE...] do
+//	    ...
+//	end
+//
+//	iter lines NAME do
+//	    ...
+//	end
+//
+// The values source iterates its arguments, each one value; the lines source
+// iterates the lines of the captured stdout. For every value, NAME is
+// temporarily bound and the block executes once, in order; a failing block
+// stops the iteration and reports its outcome.
+func Iter() Cmd {
+	return Command(
+		CmdUsage{
+			Summary: "run a block once per iteration value",
+			Args:    "values NAME [VALUE...] | lines NAME",
+			Block:   "<action...>",
+			Detail: []string{
+				"The values source iterates the arguments that follow the variable name, each argument exactly one value, in the given order. The arguments are expanded once, before the iteration begins; changes to the environment during the iteration do not change the remaining values.",
+				"The lines source reads the captured stdout once, before the first iteration, and visits its lines. The line delimiter is LF; a trailing delimiter does not add a final empty value, and every other byte — spaces, empty lines, CR — is preserved, with no line-length limit.",
+				"A value containing a NUL byte is an operation failure, rejected before any iteration runs, so invalid input cannot result in partially executed blocks.",
+				"NAME is an ordinary environment variable, temporarily bound for the duration of the invocation: statements expand it and subprocesses inherit it. When the iterator exits — on success, failure, cancellation, or panic — its exact previous state is restored, and an originally absent variable becomes absent again. An assignment to NAME inside the block lasts for the current iteration.",
+				"An empty sequence — no values, or empty captured stdout — is a successful invocation whose block never executes.",
+				"Iterators nest, including on the same name. The block executes in the current scope: commands bound in enclosing scopes stay available, other environment mutations persist, and background operations started inside it keep their ordinary owners. The iterator emits no output of its own.",
+				"The command cannot run in the background.",
+			},
+		}, Handlers{Foreground: Inline(func(inv *Invocation) error {
+			args := inv.Args
+			if len(args) < 2 {
+				return ErrUsage
+			}
+			var source func() (iter.Seq[string], error)
+			switch args[0] {
+			case "values":
+				source = func() (iter.Seq[string], error) {
+					return iterValues(args[1], args[2:])
+				}
+			case "lines":
+				if len(args) > 2 {
+					return ErrUsage
+				}
+				stdout := inv.State.Stdout()
+				source = func() (iter.Seq[string], error) {
+					return iterLines(args[1], stdout)
+				}
+			default:
+				return Usage(fmt.Errorf("unknown iteration source %q", args[0]))
+			}
+			name := args[1]
+			if err := validateEnvName(name); err != nil {
+				return err
+			}
+			// Checked here rather than left to InvokeBlock: an absent block
+			// must be rejected before any environment change, and the
+			// cancellation check before it must dominate the sources' NUL
+			// rejection.
+			if inv.block == nil {
+				return Usage(errors.New("command has no block"))
+			}
+			if err := inv.Context().Err(); err != nil {
+				return err
+			}
+			values, err := source()
+			if err != nil {
+				return err
+			}
+			return iterate(inv, name, values)
+		})})
+}
+
+// iterValues returns the sequence the arguments spell: each argument exactly
+// one value, in the given order, with no further splitting, expansion, or
+// interpretation. A value containing a NUL byte cannot reach a subprocess,
+// so the whole sequence is rejected before the first iteration runs.
+func iterValues(name string, args []string) (iter.Seq[string], error) {
+	for _, value := range args {
+		if strings.IndexByte(value, 0) >= 0 {
+			return nil, OperationFailed(fmt.Errorf("iteration value for %s contains a NUL byte", name))
+		}
+	}
+	return slices.Values(args), nil
+}
+
+// iterLines returns the sequence of lines in the captured stdout, materialized
+// by the caller before the first iteration. The delimiter is LF: a trailing
+// delimiter does not add a final empty value, and every other byte is
+// preserved — no trimming, no empty-line removal, no CR normalization, no
+// escape interpretation, no line-length limit.
+func iterLines(name, stdout string) (iter.Seq[string], error) {
+	if strings.IndexByte(stdout, 0) >= 0 {
+		return nil, OperationFailed(fmt.Errorf("captured value for %s contains a NUL byte", name))
+	}
+	return func(yield func(string) bool) {
+		for stdout != "" {
+			line, rest, _ := strings.Cut(stdout, "\n")
+			if !yield(line) {
+				return
+			}
+			stdout = rest
+		}
+	}, nil
+}
+
+// iterate binds name to each value in turn and executes the invocation's
+// block once per value, in the invocation's scope and under its context,
+// stopping at the first failing outcome. The binding is temporary: the exact
+// previous state — absent, empty, or set — is restored on every exit path,
+// including panics, without depending on the execution context.
+//
+// A restoration failure is engine-classified and joins the outcome without
+// replacing a more significant error; on a panic it is logged and the panic
+// unwinds with its original value.
+func iterate(inv *Invocation, name string, values iter.Seq[string]) (err error) {
+	s := inv.State
+	prev, hadPrev := s.LookupEnv(name)
+	bound := false
+	defer func() {
+		restoreErr := func() error {
+			if !bound {
+				return nil
+			}
+			if hadPrev {
+				return s.Setenv(name, prev)
+			}
+			return s.Unsetenv(name)
+		}()
+		if restoreErr == nil {
+			return
+		}
+		restoreErr = internal(fmt.Errorf("restore %s: %w", name, restoreErr))
+		if r := recover(); r != nil {
+			s.Logf("[iter] %v\n", restoreErr)
+			panic(r)
+		}
+		err = joinErr(err, restoreErr)
+	}()
+	for value := range values {
+		if err := inv.Context().Err(); err != nil {
+			return err
+		}
+		bound = true
+		if err := s.Setenv(name, value); err != nil {
+			return internal(fmt.Errorf("set %s: %w", name, err))
+		}
+		if res := inv.InvokeBlock(); res.Err != nil {
+			return res.Err
+		}
+	}
+	return nil
+}
+
 // Mkdir creates a directory and any needed parent directories.
 func Mkdir() Cmd {
 	return Command(
@@ -770,7 +940,7 @@ func Mkdir() Cmd {
 				return nil, ErrUsage
 			}
 			for _, arg := range args {
-				if err := os.MkdirAll(s.Path(arg), 0777); err != nil {
+				if err := os.MkdirAll(s.Path(arg), 0o777); err != nil {
 					return nil, OperationFailed(err)
 				}
 			}
@@ -870,7 +1040,7 @@ func Replace() Cmd {
 			}
 			replaced := r.Replace(string(data))
 
-			return nil, OperationFailed(os.WriteFile(file, []byte(replaced), 0666))
+			return nil, OperationFailed(os.WriteFile(file, []byte(replaced), 0o666))
 		}})
 }
 
@@ -911,7 +1081,7 @@ func removeAll(dir string) error {
 		// chmod not only directories, but also things that we couldn't even stat
 		// due to permission errors: they may also be unreadable directories.
 		if err != nil || info.IsDir() {
-			os.Chmod(path, 0777)
+			os.Chmod(path, 0o777)
 		}
 		return nil
 	})
