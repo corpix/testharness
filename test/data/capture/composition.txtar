@@ -18,14 +18,15 @@ jq -ne --argjson peers $PEERS '$peers | length == 2'
 stdout '^true$'
 
 # Capturing stderr from structured diagnostics leaves the stdout flow intact.
-exec sh -c 'echo "{\"error\":\"boom\"}" >&2'
+exec sh -c 'echo "{\"id\":\"local\"}"; echo "{\"error\":\"boom\"}" >&2'
 capture --stderr DIAG
+stdout '^\{"id":"local"\}$'
 
 exec cat response.json
 jq -e '.id == "peer-123"'
 stdout '^true$'
 
-jq -n --argjson diag $DIAG '$diag.error == "boom"'
+jq -ne --argjson diag $DIAG '$diag.error == "boom"'
 stdout '^true$'
 
 # Capturing a collected background result.
