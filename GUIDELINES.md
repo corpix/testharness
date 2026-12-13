@@ -4,8 +4,12 @@ No AI attribution in commits, comments, files, or reports.
 
 ## Working method
 
-- Keep this repository a consumer of `git.tatikoma.dev/corpix/testscript`.
-  Add harness commands and script fixtures here; make engine changes upstream.
+- This repository is a wrapper around `git.tatikoma.dev/corpix/testscript`:
+  a standalone toolkit layering higher-level helpers — the application and
+  configuration API, the CLI, and the standard extensions — over that
+  engine. It is not testscript's test harness. Add product features here:
+  extension commands, the CLI surface, and fixtures for them. Make engine
+  and scripting-language changes upstream.
 - Wire concrete components at their composition boundary. Other callers pass
   shared inputs through the owning API and leave component-specific decisions
   to the component.
