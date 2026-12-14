@@ -27,6 +27,8 @@ type (
 	Operation    = testscript.Operation
 	CommandError = testscript.CommandError
 	Execution    = testscript.Execution
+	Matcher      = testscript.Matcher
+	Predicate    = testscript.Predicate
 	Archive      = txtar.Archive
 
 	Extension    = ext.Extension

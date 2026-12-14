@@ -1,6 +1,7 @@
 package ext_test
 
 import (
+	"bufio"
 	"context"
 	"strings"
 	"testing"
@@ -359,4 +360,129 @@ func TestInstallRegistersCommands(t *testing.T) {
 			t.Errorf("%s: not registered on the engine", name)
 		}
 	}
+}
+
+// prefixMatcher compiles one literal prefix, so the matcher tests need no
+// domain logic.
+func prefixMatcher(pattern string) (testscript.Predicate, error) {
+	return func(_ context.Context, value string) (bool, error) {
+		return strings.HasPrefix(value, pattern), nil
+	}, nil
+}
+
+func TestRegistryMatchers(t *testing.T) {
+	r := ext.NewRegistry()
+	if err := r.RegisterMatcher("", prefixMatcher); err == nil || !errors.Is(err, ext.ErrInvalidOption) {
+		t.Errorf("empty name: error = %v; want ErrInvalidOption", err)
+	}
+	if err := r.RegisterMatcher("prefix", nil); err == nil || !errors.Is(err, ext.ErrInvalidOption) {
+		t.Errorf("nil matcher: error = %v; want ErrInvalidOption", err)
+	}
+	if err := r.RegisterMatcher("prefix", prefixMatcher); err != nil {
+		t.Fatalf("RegisterMatcher: %v", err)
+	}
+	if err := r.RegisterMatcher("prefix", prefixMatcher); err == nil || !errors.Is(err, ext.ErrInvalidOption) {
+		t.Errorf("duplicate: error = %v; want ErrInvalidOption", err)
+	}
+	if got, want := strings.Join(r.MatcherNames(), ","), "prefix"; got != want {
+		t.Errorf("MatcherNames = %q; want %q", got, want)
+	}
+	if got := len(r.Matchers()); got != 1 {
+		t.Errorf("Matchers = %d entries; want 1", got)
+	}
+
+	// The installed match command recognizes the mode, and the mode's
+	// presence is observable only through it.
+	engine := testscript.NewEngine()
+	if err := r.Install(engine); err != nil {
+		t.Fatal(err)
+	}
+	state, err := testscript.NewState(context.Background(), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	if err := engine.Execute(state, "script.txtar",
+		bufio.NewReader(strings.NewReader("match abc do\ncase --prefix ab do\nend\nend\n")), &log); err != nil {
+		t.Errorf("execute: %v\n%s", err, &log)
+	}
+	if err := state.CloseAndWait(&log); err != nil {
+		t.Errorf("close: %v", err)
+	}
+
+	// Unregistering removes the mode; a second unregister reports false.
+	if !r.UnregisterMatcher("prefix") {
+		t.Error("UnregisterMatcher reported false for a registered matcher")
+	}
+	if r.UnregisterMatcher("prefix") {
+		t.Error("UnregisterMatcher reported true twice")
+	}
+	if names := r.MatcherNames(); len(names) != 0 {
+		t.Errorf("MatcherNames = %v; want none", names)
+	}
+}
+
+func TestMustRegisterMatcherPanics(t *testing.T) {
+	defer func() {
+		r := recover()
+		err, ok := r.(error)
+		if !ok || !errors.Is(err, ext.ErrInvalidOption) || !strings.Contains(err.Error(), "already registered") {
+			t.Fatalf("recover = %v; want the duplicate rejection", r)
+		}
+	}()
+	r := ext.NewRegistry()
+	r.MustRegisterMatcher("prefix", prefixMatcher)
+	r.MustRegisterMatcher("prefix", prefixMatcher)
+}
+
+func TestMustUnregisterMatcherPanics(t *testing.T) {
+	defer func() {
+		r := recover()
+		err, ok := r.(error)
+		if !ok || !strings.Contains(err.Error(), "not registered") {
+			t.Fatalf("recover = %v; want the not-registered error", r)
+		}
+	}()
+	ext.NewRegistry().MustUnregisterMatcher("missing")
+}
+
+// TestRegistryMatcherInstallValidation pins that the match command's own
+// construction rules surface at Install: an invalid name never reaches a
+// running script.
+func TestRegistryMatcherInstallValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		matcher string
+		wantErr string
+	}{
+		{"built-in collision", "glob", `matcher "glob" collides with a built-in matching mode`},
+		{"invalid name", "Not-A-Mode", `invalid matcher name "Not-A-Mode"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := ext.NewRegistry()
+			r.MustRegisterMatcher(tc.matcher, prefixMatcher)
+			err := r.Install(testscript.NewEngine())
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Install error = %v; want it to contain %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestFrozenRegistryMatchers(t *testing.T) {
+	r := ext.NewRegistry()
+	r.MustRegisterMatcher("prefix", prefixMatcher)
+	r.Freeze()
+	if err := r.RegisterMatcher("other", prefixMatcher); !errors.Is(err, ext.ErrFrozen) {
+		t.Errorf("RegisterMatcher error = %v; want ErrFrozen", err)
+	}
+	defer func() {
+		r := recover()
+		err, ok := r.(error)
+		if !ok || !errors.Is(err, ext.ErrFrozen) || !strings.Contains(err.Error(), "unregister matcher") {
+			t.Fatalf("recover = %v; want ErrFrozen", r)
+		}
+	}()
+	r.UnregisterMatcher("prefix")
+	t.Fatal("UnregisterMatcher was accepted after the freeze")
 }
