@@ -8,12 +8,13 @@
   };
 
   outputs =
-    inputs@{
+    {
       self,
       omnixiah,
       overlay,
     }:
     let
+      inherit (omnixiah.lib.flakes) inputSources;
       inherit (omnixiah.inputs)
         treefmt-nix
         ;
@@ -60,11 +61,7 @@
         inherit (builtins)
           match
           concatStringsSep
-          readFile
-          fromJSON
-          concatMap
-          attrNames
-          isList
+          tail
           ;
 
         treefmtEval = treefmt-nix.lib.evalModule pkgs {
@@ -110,25 +107,6 @@
           ${treefmtEval.config.build.wrapper}/bin/treefmt --ci
           touch $out
         '';
-
-        flakeInputs =
-          let
-            lock = fromJSON (readFile ./flake.lock);
-            walk =
-              node: inputs:
-              concatMap (
-                name:
-                let
-                  edge = lock.nodes.${node}.inputs.${name};
-                  input = inputs.${name};
-                in
-                if isList edge then
-                  [ ]
-                else
-                  [ "${input.sourceInfo.outPath or input.outPath}" ] ++ walk edge (input.inputs or { })
-              ) (attrNames (lock.nodes.${node}.inputs or { }));
-          in
-          walk lock.root inputs;
 
         # The system under test: the CLI, the module set, and the committed
         # vendor tree. The vendor directory is included wholesale: vendored
@@ -200,7 +178,7 @@
             ]
             ++ [ treefmtEval.config.build.wrapper ];
 
-          FLAKE_INPUTS = concatStringsSep " " flakeInputs;
+          FLAKE_INPUTS = concatStringsSep " " (tail (inputSources self));
 
           shellHook = ''
             export GOTELEMETRY=off
