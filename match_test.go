@@ -49,6 +49,13 @@ func TestMatchCompositionFixture(t *testing.T) {
 	}
 }
 
+func TestMatchJQFixture(t *testing.T) {
+	log, err := executeMatch(t, newApp(t), matchFixture(t, "jq.txtar"))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+}
+
 func TestMatchGRPCFixture(t *testing.T) {
 	serverCfg, dir, env := grpcserver.RPCFixtures(t)
 	cfg, err := testharness.Defaults[testharness.Config]()

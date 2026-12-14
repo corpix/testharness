@@ -13,7 +13,7 @@ import (
 // CLI: the same archives the Go suite runs in process.
 func TestMatchScripts(t *testing.T) {
 	cfg, dir, env := grpcserver.RPCFixtures(t)
-	for _, name := range []string{"composition", "grpc"} {
+	for _, name := range []string{"composition", "grpc", "jq"} {
 		t.Run(name, func(t *testing.T) {
 			runScriptFixture(t, matchdata.Files, name+".txtar", cfg, dir, nil, env)
 		})

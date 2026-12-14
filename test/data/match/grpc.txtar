@@ -29,6 +29,20 @@ with grpc connect $TCP do
     end
     stdout '^fanout fixture.Service/Large$'
 
+    # Branch on the JSON response itself: the jq matching mode evaluates
+    # the captured message without a separate jq command.
+    call fixture.Service/Get --data '{"value":"ready"}'
+    capture RESPONSE
+    match $RESPONSE do
+        case --jq '.value == "ready"' do
+            call fixture.Service/Get --data '{"value":"jq-branch"}'
+        end
+        case --jq '.value == "failed"' do
+            exec false
+        end
+    end
+    stdout '"value":"jq-branch"'
+
     # The iteration variable is absent again after its iterator, while the
     # captured state persists past the match invocation.
     env METHOD

@@ -1,0 +1,105 @@
+# match --jq branches on the matched value as complete JSON input: the
+# first matching case executes, and no result never falls through to the
+# default.
+match '{"state":"ready","peers":3}' do
+    case --jq '.state == "ready" and .peers > 0' do
+        echo operational
+    end
+    default do
+        exec false
+    end
+end
+stdout '^operational$'
+
+# Every JSON value type is a valid input: objects, arrays, strings,
+# numbers, booleans, and null.
+match '[1,2,3]' do
+    case --jq 'length == 3' do
+        echo array
+    end
+end
+stdout '^array$'
+match '"wg0"' do
+    case --jq 'startswith("wg")' do
+        echo string
+    end
+end
+stdout '^string$'
+match 'false' do
+    case --jq '. == false' do
+        echo boolean
+    end
+end
+stdout '^boolean$'
+match 'null' do
+    case --jq '. == null' do
+        echo null
+    end
+end
+stdout '^null$'
+
+# Numbers keep their input precision, including integers beyond float64
+# exactness.
+match '9007199254740993' do
+    case --jq '. > 9007199254740992' do
+        echo precise
+    end
+end
+stdout '^precise$'
+
+# The exact mode composes with the jq mode: the jq predicate of a case the
+# exact mode preempts compiles but never evaluates.
+match unavailable do
+    case unavailable do
+        echo exact
+    end
+    case --jq '.state == "ready"' do
+        echo unreachable
+    end
+end
+stdout '^exact$'
+
+# One match per iteration value: each line is one JSON object.
+jq -nc '[{"name":"eth0","mtu":1500},{"name":"wg0","mtu":1200}]'
+jq -c '.[]'
+iter lines IFACE do
+    match $IFACE do
+        case --jq '.mtu < 1280' do
+            echo small-mtu
+        end
+        default do
+            echo normal-mtu
+        end
+    end
+end
+stdout '^small-mtu$'
+
+# A non-matching selection preserves both captured streams.
+echo kept
+match '{"ready":true}' do
+    case --jq '.ready == false' do
+        echo unreachable
+    end
+end
+stdout '^kept$'
+
+# The filter sees no process environment: env and $ENV are always empty.
+match '{}' do
+    case --jq '$ENV == {}' do
+        echo no-env
+    end
+end
+stdout '^no-env$'
+
+# An evaluation failure is an operation failure located at the pattern: it
+# terminates the command and never falls back to the default branch.
+? match '1' do
+    case --jq '.a' do
+        echo unreachable
+    end
+    default do
+        echo fallback-unreachable
+    end
+end
+echo after
+stdout '^after$'
