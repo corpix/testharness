@@ -1,0 +1,88 @@
+# match runs the branch whose patterns match the value, in source order.
+jq -nc '{"state":"ready","mtu":1500}'
+jq -r '.state'
+match ready do
+    case starting pending do
+        echo initializing
+    end
+    case ready do
+        echo operational
+    end
+    default do
+        echo unreachable
+    end
+end
+stdout '^operational$'
+
+# Boolean branching through existing commands: compute the condition with
+# jq, capture it, and branch on it — no expression language.
+jq -nc '{"mtu":1500}'
+jq -e '.mtu >= 1280'
+capture VALID
+match $VALID do
+    case true do
+        echo valid
+    end
+    default do
+        exec false
+    end
+end
+stdout '^valid$'
+
+# Patterns expand once, when the match statement runs.
+env EXPECTED=ready
+match ready do
+    case $EXPECTED do
+        echo expanded
+    end
+end
+stdout '^expanded$'
+
+# No match and no default is a successful no-op: the streams are preserved.
+echo kept
+match unknown do
+    case ready do
+        echo unreachable
+    end
+end
+stdout '^kept$'
+
+# The glob applies to the complete value and does not cross slashes.
+exec cat links.json
+jq -r '.links[]'
+iter lines IFACE do
+    match $IFACE do
+        case --glob 'wg*' do
+            jq -rn --arg iface $IFACE '"wireguard " + $iface'
+        end
+        case --glob 'eth[0-9]' do
+            jq -rn --arg iface $IFACE '"ethernet " + $iface'
+        end
+        default do
+            jq -rn --arg iface $IFACE '"other " + $iface'
+        end
+    end
+end
+stdout '^other dummy0$'
+
+# Nested match commands are ordinary structural composition.
+match production do
+    case production do
+        match tcp do
+            case tcp do
+                echo selected
+                env PERSISTED=yes
+            end
+        end
+    end
+    default do
+        echo unreachable
+    end
+end
+stdout '^selected$'
+
+# Environment mutations inside the selected branch persist.
+env PERSISTED
+stdout '^PERSISTED=yes$'
+-- links.json --
+{"links":["wg0","eth0","dummy0"]}

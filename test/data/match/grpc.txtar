@@ -1,0 +1,38 @@
+# Branch on a gRPC response value: the response state is captured, then
+# match selects the follow-up call — the documented integration pattern.
+with grpc connect $TCP do
+    call fixture.Service/Get --data '{"value":"ready"}'
+    jq -r '.value'
+    capture STATE
+    stdout '^ready$'
+
+    match $STATE do
+        case ready do
+            call fixture.Service/Get --data '{"value":"ready-detail"}'
+            jq -r '.value'
+            stdout '^ready-detail$'
+        end
+        case failed do
+            exec false
+        end
+    end
+
+    # Branch on the reflected method list, iterated straight from the
+    # plain captured output.
+    list fixture.Service
+    iter lines METHOD do
+        match $METHOD do
+            case --regexp 'fixture.Service/(Get|Large)' do
+                jq -rn --arg method $METHOD '"fanout " + $method'
+            end
+        end
+    end
+    stdout '^fanout fixture.Service/Large$'
+
+    # The iteration variable is absent again after its iterator, while the
+    # captured state persists past the match invocation.
+    env METHOD
+    stdout '^METHOD=$'
+    env STATE
+    stdout '^STATE=ready$'
+end
