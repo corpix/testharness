@@ -65,8 +65,10 @@ func NewWithOptions(cfg Config, opts AppOptions) (*App, error) {
 func (a *App) Extensions() *Registry { return a.exts }
 
 // Engine materializes the underlying engine from the extension registry: the
-// registry is frozen and every extension installs its commands and
-// conditions, in sorted name order. Later calls return the same engine.
+// registry is frozen, the match command is assembled from the registry's
+// matchers when any are registered, and every extension installs its
+// commands and conditions, in sorted name order. Later calls return the
+// same engine.
 // Register commands and conditions directly on the returned engine before
 // executing scripts.
 func (a *App) Engine() (*Engine, error) {

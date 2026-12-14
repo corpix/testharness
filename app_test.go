@@ -235,6 +235,34 @@ func TestStandardToolbox(t *testing.T) {
 	}
 }
 
+// TestRegisterCustomMatcherThroughApp pins the README's distribution story:
+// a distribution adds a matching mode through the application's registry,
+// and the materialized match command recognizes it.
+func TestRegisterCustomMatcherThroughApp(t *testing.T) {
+	app := newApp(t)
+	prefix := func(pattern string) (testscript.Predicate, error) {
+		return func(_ context.Context, value string) (bool, error) {
+			return strings.HasPrefix(value, pattern), nil
+		}, nil
+	}
+	if err := app.Extensions().RegisterMatcher("prefix", prefix); err != nil {
+		t.Fatalf("RegisterMatcher: %v", err)
+	}
+	log, err := runScript(t, app, `match wireguard0 do
+    case --prefix wireguard do
+        echo prefixed
+    end
+end
+stdout '^prefixed$'
+`)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(log, "prefixed") {
+		t.Errorf("transcript = %q; want the selected branch", log)
+	}
+}
+
 func TestRunTranscriptWriter(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	app := newApp(t)
