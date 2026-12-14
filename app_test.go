@@ -136,6 +136,33 @@ func TestStandardToolboxInstallsBuiltins(t *testing.T) {
 	if got, want := strings.Join(app.Extensions().Names(), ","), "grpc,jq,ns"; got != want {
 		t.Errorf("Names = %q; want %q", got, want)
 	}
+	// The jq extension contributes the match command's --jq mode without
+	// becoming a second extension.
+	if got, want := strings.Join(app.Extensions().MatcherNames(), ","), jq.Name; got != want {
+		t.Errorf("MatcherNames = %q; want %q", got, want)
+	}
+	if _, ok := app.Extensions().Matchers()[jq.Name]; !ok {
+		t.Error("Matchers lost the jq matcher")
+	}
+}
+
+// TestMatchJQInStandardToolbox pins that the standard toolbox's match
+// command recognizes --jq with no extra configuration.
+func TestMatchJQInStandardToolbox(t *testing.T) {
+	app := newApp(t)
+	log, err := runScript(t, app, `match '{"ready":true}' do
+    case --jq '.ready' do
+        echo ready-branch
+    end
+end
+stdout '^ready-branch$'
+`)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(log, "ready-branch") {
+		t.Errorf("transcript = %q; want the selected branch", log)
+	}
 }
 
 func TestExtensionsUnregister(t *testing.T) {

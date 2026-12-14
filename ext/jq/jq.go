@@ -11,6 +11,10 @@
 // precision. Background statements bind their initiation: inputs, files, and
 // filter contents are snapshotted synchronously, and the task evaluates the
 // snapshot without touching interpreter state.
+//
+// The package also provides [Matcher], which compiles a jq expression into
+// a match command predicate: registered through the extension registry, it
+// lets match --jq branch on a captured value as complete JSON input.
 package jq
 
 import (

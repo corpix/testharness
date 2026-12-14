@@ -29,14 +29,16 @@ func (c Config) Validate() error {
 	return c.GRPC.Validate()
 }
 
-// BuildRegistry builds the configured standard extensions and registers the
-// configuration-free jq command.
+// BuildRegistry builds the configured standard extensions, registers the
+// configuration-free jq command, and teaches the toolbox's match command
+// the jq matching mode.
 func (c Config) BuildRegistry(opts BuildOptions) (*Registry, error) {
 	reg, err := BuildRegistry(opts, c.NS, c.GRPC)
 	if err != nil {
 		return nil, err
 	}
 	reg.MustRegister(jq.New())
+	reg.MustRegisterMatcher(jq.Name, jq.Matcher)
 	return reg, nil
 }
 
