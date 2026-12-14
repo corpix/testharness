@@ -179,6 +179,45 @@ joins consecutive files without a separator; `halt` and `halt_error` codes
 are reported in the failure diagnostic rather than normalized the way the
 gojq CLI normalizes them.
 
+## The match command's jq mode
+
+The standard toolbox registers a `jq` matching mode for the `match`
+command: `case --jq FILTER` compiles the filter when the match statement
+runs and evaluates it against the matched value as its complete JSON input
+— objects, arrays, strings, numbers with their input precision, booleans,
+and null. Exactly one boolean result decides the branch: true matches,
+false does not, and no result, more than one result, a non-boolean result,
+malformed input, and runtime errors are operation failures located at the
+pattern. A malformed filter is a usage failure naming the pattern, in
+unselected branches too. The filter runs through gojq with no variables,
+no input functions, no modules, and no environment access, and it honors
+the invocation's context:
+
+```text
+with grpc connect master do
+    call example.v1.Service/GetState
+    capture RESPONSE
+
+    match $RESPONSE do
+        case --jq '.state == "ready"' do
+            call example.v1.Service/GetDetails
+        end
+
+        case --jq '.state == "failed"' do
+            exec false
+        end
+
+        default do
+            echo initializing
+        end
+    end
+end
+```
+
+The mode mixes freely with the built-in `--glob`, `--regexp`, and `--exact`
+modes: the first matching case in source order executes, and a jq predicate
+of an unselected case compiles but never evaluates.
+
 ## Building a distribution
 
 The library core — the configured application, script execution, and
@@ -225,7 +264,12 @@ An extension is a named unit of the toolbox — `Name` plus `Install` on an
 engine — and may accept options through the `ext` package's `Option`
 contract; the application's registry (`app.Extensions()`) supports
 `Register`, `Unregister`, `Override` and their `Must*` forms before the
-engine is materialized, and freezes afterwards. Script commands use the
+engine is materialized, and freezes afterwards. The registry also carries
+matchers for the `match` command: `RegisterMatcher` (and its `Must*`,
+`Unregister*`, `MatcherNames`, and `Matchers` forms) adds matching modes
+scripts select as `case --NAME` options, assembled into `match` when the
+engine materializes — the standard toolbox registers `jq.Matcher` this
+way, and a distribution may add its own. Script commands use the
 aliased testscript contracts in `testharness`. CLI subcommands are
 urfave/cli commands; each factory returns a fresh command tree. For
 embedding without a CLI, start with `Defaults[testharness.Config]()`, set
